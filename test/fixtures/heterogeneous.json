@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "type": "login", "user": "ada", "at": 1000 },
+    { "type": "logout", "user": "ada", "at": 2000 },
+    { "type": "purchase", "user": "ada", "at": 3000, "amount": 42 }
+  ]
+}

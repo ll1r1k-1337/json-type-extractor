@@ -1,0 +1,43 @@
+{
+  "name": "json-type-extractor",
+  "version": "0.1.0",
+  "description": "Stream a JSON file and emit a TypeScript declaration (.d.ts) describing its structure. Designed for files larger than 50 MB.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "json-type-extractor": "dist/cli.js"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run build",
+    "test": "tsc -p tsconfig.test.json && node --test \"dist-test/test/*.test.js\"",
+    "extract": "node dist/cli.js"
+  },
+  "keywords": [
+    "json",
+    "typescript",
+    "type-extraction",
+    "schema",
+    "streaming",
+    "d.ts",
+    "type-inference"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "stream-json": "^1.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/stream-json": "^1.7.7",
+    "typescript": "^5.4.0"
+  }
+}

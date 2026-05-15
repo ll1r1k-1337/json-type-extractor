@@ -1,0 +1,11 @@
+{
+  "user": {
+    "id": 1,
+    "profile": {
+      "email": "ada@example.com",
+      "verified": true
+    }
+  },
+  "tags": ["admin", "engineer"],
+  "scores": [10, 20, 30]
+}
