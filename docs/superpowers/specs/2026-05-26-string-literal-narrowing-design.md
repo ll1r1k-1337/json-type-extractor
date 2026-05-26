@@ -27,6 +27,14 @@ These are coupled: discriminant-based naming relies on knowing the literal value
 - No user-supplied discriminant name override. The auto-priority list (`type`, `kind`, `_type`, `__typename`, then alphabetic first match) is the only mechanism.
 - No JSON Schema or Zod output; emitter stays TypeScript-only.
 
+## Architectural Constraint: Schema Layer Interns by Key-Set
+
+`Schema.observeObjectShape` groups observations by their sorted-key list. Two objects with the same key-set become one `ObjectShape` whose per-key `Schema` nodes accumulate the union of observed values — including string literals.
+
+Consequence for this feature: **discriminant naming can only differentiate variants whose key-sets differ.** When `{type:"login", user, at}` and `{type:"logout", user, at}` share the same key-set, they merge at observation time into a single shape whose `type` field has `stringLiterals = {"login","logout"}`. The emitter sees one shape with `type: "login" | "logout"`, not two shapes to name. This is correct and desirable — it preserves streaming-friendly bounded memory. To get separate `Login` / `Logout` interfaces, the variants must carry at least one distinguishing key (a field present in one variant and absent in the other).
+
+The signature change (Section: Emitter, signature variant) still has a real effect: it differentiates two `ObjectShape`s that arrive at *different JSON paths* (so they are separate `Schema` instances) when their literal-narrowed fields differ. Without the signature update, the structural dedup cache would collapse them into one interface, losing the literal distinction. Test #9 below targets this cross-path scenario.
+
 ## Approach
 
 ### Data model (`src/schema.ts`)
