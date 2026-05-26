@@ -1,0 +1,44 @@
+{
+  "type": "graph",
+  "id": "root",
+  "children": [
+    {
+      "type": "node",
+      "id": "tensor-1",
+      "position": { "x": 100, "y": 200 },
+      "size": { "width": 50, "height": 30 },
+      "children": [
+        {
+          "type": "label",
+          "id": "tensor-1-label",
+          "text": "tensor-1",
+          "position": { "x": 0, "y": 0 }
+        },
+        {
+          "type": "port",
+          "id": "tensor-1-in",
+          "position": { "x": 0, "y": 10 },
+          "size": { "width": 8, "height": 8 },
+          "cssClasses": ["input_port"],
+          "metadata": {
+            "layoutOptions": {
+              "org.eclipse.elk.port.borderOffset": "1",
+              "org.eclipse.elk.port.side": "WEST"
+            }
+          }
+        }
+      ],
+      "cssClasses": ["operation"],
+      "metadata": {
+        "layoutOptions": {
+          "org.eclipse.elk.nodeLabels.placement": "INSIDE",
+          "org.eclipse.elk.nodeSize.minimum": "(50,30)",
+          "org.eclipse.elk.padding": "[top=10]",
+          "org.eclipse.elk.portConstraints": "FIXED_SIDE",
+          "org.eclipse.elk.spacing.labelLabel": "2.0",
+          "org.eclipse.elk.spacing.labelNode": "3.0"
+        }
+      }
+    }
+  ]
+}

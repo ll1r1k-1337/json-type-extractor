@@ -108,3 +108,28 @@ test("dedup: user-given root name is preserved when root is a lone object shape"
   assert.match(dts, /^\s*x: number;$/m);
   assert.match(dts, /^\s*y: number;$/m);
 });
+
+test("dedup: ELK-like fixture matches expected interface set", async () => {
+  const schema = await inferSchema(fixture("dedup-elk-sample.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "ElkSample",
+    moduleName: "dedup-elk-sample.json",
+  });
+
+  // Position collapses to one interface across label/port/node uses.
+  assert.equal(countMatches(dts, /^\s*export interface Position \{/m), 1);
+  assert.doesNotMatch(dts, /export interface Position2/);
+  assert.doesNotMatch(dts, /export interface Position3/);
+
+  // Size collapses across port/node uses.
+  assert.equal(countMatches(dts, /^\s*export interface Size \{/m), 1);
+  assert.doesNotMatch(dts, /export interface Size2/);
+
+  // LayoutOptions has TWO distinct shapes (port vs node) and must NOT collapse.
+  assert.equal(countMatches(dts, /^\s*export interface LayoutOptions \{/m), 1);
+  assert.equal(countMatches(dts, /^\s*export interface LayoutOptions2 \{/m), 1);
+
+  // Metadata has TWO distinct shapes (each wrapping a different LayoutOptions).
+  assert.equal(countMatches(dts, /^\s*export interface Metadata \{/m), 1);
+  assert.equal(countMatches(dts, /^\s*export interface Metadata2 \{/m), 1);
+});
