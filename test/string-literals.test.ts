@@ -212,3 +212,53 @@ test("literals coexist with other primitives", async () => {
   });
   assert.match(dts, /value: "a" \| "b" \| null;/);
 });
+
+test("discriminant by `type` names variants after literal values", async () => {
+  const schema = await inferSchema(fixture("discriminant-type.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "discriminant-type.json",
+  });
+  assert.match(dts, /export interface Login \{/);
+  assert.match(dts, /export interface Logout \{/);
+  assert.match(dts, /events: Array<Login \| Logout>;/);
+  assert.match(dts, /export interface Login \{[^}]*type: "login";[^}]*\}/);
+  assert.match(dts, /export interface Logout \{[^}]*type: "logout";[^}]*\}/);
+  assert.doesNotMatch(dts, /EventsItem/);
+});
+
+test("discriminant by `kind` is recognized via priority list", async () => {
+  const schema = await inferSchema(fixture("discriminant-kind.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "discriminant-kind.json",
+  });
+  assert.match(dts, /export interface Leaf \{/);
+  assert.match(dts, /export interface Branch \{/);
+  assert.match(dts, /nodes: Array<Leaf \| Branch>;/);
+});
+
+test("duplicate literal in candidate discriminant disqualifies it; falls back", async () => {
+  const schema = await inferSchema(fixture("discriminant-not-applicable.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "discriminant-not-applicable.json",
+  });
+  assert.match(dts, /export interface ItemsItem \{/);
+  assert.match(dts, /export interface ItemsItem2 \{/);
+  assert.doesNotMatch(dts, /export interface X(?![A-Za-z0-9_$])/);
+});
+
+test("useStringLiterals=false disables discriminant naming", async () => {
+  const schema = await inferSchema(fixture("discriminant-type.json"), {
+    useStringLiterals: false,
+  });
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "discriminant-type.json",
+    useStringLiterals: false,
+  });
+  assert.doesNotMatch(dts, /export interface Login/);
+  assert.doesNotMatch(dts, /export interface Logout/);
+  assert.match(dts, /EventsItem/);
+});

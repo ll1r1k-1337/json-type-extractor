@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "type": "login",  "user": "ada", "at": 1 },
+    { "type": "logout", "user": "ada", "at": 2, "reason": "explicit" }
+  ]
+}

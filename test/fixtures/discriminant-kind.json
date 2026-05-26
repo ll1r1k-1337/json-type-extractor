@@ -1,0 +1,6 @@
+{
+  "nodes": [
+    { "kind": "leaf",   "value": 1 },
+    { "kind": "branch", "value": 2, "children": [] }
+  ]
+}

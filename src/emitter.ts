@@ -75,6 +75,14 @@ function onlyObjectShape(schema: Schema): ObjectShape | null {
   return shape ?? null;
 }
 
+const DISCRIMINANT_PRIORITY = ["type", "kind", "_type", "__typename"] as const;
+
+function intersect<T>(a: Set<T>, b: Set<T>): Set<T> {
+  const out = new Set<T>();
+  for (const x of a) if (b.has(x)) out.add(x);
+  return out;
+}
+
 interface EmitContextOptions {
   readonly useStringLiterals: boolean;
 }
@@ -147,6 +155,73 @@ class EmitContext {
     return [...schema.stringLiterals!].sort().map((s) => JSON.stringify(s));
   }
 
+  /**
+   * Pick a discriminating field name to use as a per-variant naming hint, or
+   * null if no suitable field exists. A field qualifies if, in every variant,
+   * it is a pure string schema narrowed to exactly one literal, and the
+   * collected literal values are all distinct.
+   */
+  private findDiscriminant(variants: readonly ObjectShape[]): string | null {
+    if (variants.length < 2) return null;
+    if (!this.options.useStringLiterals) return null;
+    for (const name of DISCRIMINANT_PRIORITY) {
+      if (this.qualifiesAsDiscriminant(name, variants)) return name;
+    }
+    let common: Set<string> | null = null;
+    for (const v of variants) {
+      const keys = new Set(v.keys);
+      common = common === null ? keys : intersect(common, keys);
+      if (common.size === 0) return null;
+    }
+    const sorted = [...(common ?? new Set<string>())].sort();
+    for (const name of sorted) {
+      if (
+        DISCRIMINANT_PRIORITY.includes(
+          name as (typeof DISCRIMINANT_PRIORITY)[number],
+        )
+      ) {
+        continue;
+      }
+      if (this.qualifiesAsDiscriminant(name, variants)) return name;
+    }
+    return null;
+  }
+
+  private qualifiesAsDiscriminant(
+    name: string,
+    variants: readonly ObjectShape[],
+  ): boolean {
+    const literals: string[] = [];
+    for (const v of variants) {
+      const field = v.properties.get(name);
+      if (!field) return false;
+      if (field.arrayElement !== null) return false;
+      if (field.objectShapes.size !== 0) return false;
+      if (field.primitives.size !== 1) return false;
+      if (!field.primitives.has("string")) return false;
+      if (!field.stringLiterals || field.stringLiteralsOverflowed) return false;
+      if (field.stringLiterals.size !== 1) return false;
+      const [only] = field.stringLiterals;
+      literals.push(only!);
+    }
+    return new Set(literals).size === literals.length;
+  }
+
+  private discriminantHintFor(
+    shape: ObjectShape,
+    discriminantName: string,
+    fallback: string,
+  ): string {
+    const field = shape.properties.get(discriminantName);
+    if (!field || !field.stringLiterals || field.stringLiteralsOverflowed) {
+      return fallback;
+    }
+    const [literal] = field.stringLiterals;
+    if (literal === undefined) return fallback;
+    const sanitized = sanitizeTypeName(literal);
+    return sanitized === "T" ? fallback : sanitized;
+  }
+
   typeOf(schema: Schema, hint: string): string {
     if (schema.isEmpty()) return "unknown";
 
@@ -171,7 +246,9 @@ class EmitContext {
       );
     }
 
-    for (const shape of schema.objectShapes.values()) {
+    const shapes = [...schema.objectShapes.values()];
+    const discriminant = shapes.length >= 2 ? this.findDiscriminant(shapes) : null;
+    for (const shape of shapes) {
       if (shape.keys.length === 0) {
         variants.push("Record<string, never>");
         continue;
@@ -182,7 +259,11 @@ class EmitContext {
         variants.push(cached);
         continue;
       }
-      const name = this.uniqueName(hint);
+      const variantHint =
+        discriminant !== null
+          ? this.discriminantHintFor(shape, discriminant, hint)
+          : hint;
+      const name = this.uniqueName(variantHint);
       // Register BEFORE emitting so that any structurally identical nested
       // shape encountered while walking this shape's fields reuses this name.
       this.shapeCache.set(sig, name);
