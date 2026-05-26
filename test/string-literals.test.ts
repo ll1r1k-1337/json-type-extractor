@@ -180,3 +180,35 @@ test("structural signature distinguishes shapes by literal value", async () => {
   assert.match(dts, /y: "top";/);
   assert.match(dts, /y: "bottom";/);
 });
+
+test("overflow at default cap falls back to string", async () => {
+  const schema = await inferSchema(fixture("literal-overflow.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "literal-overflow.json",
+  });
+  assert.match(dts, /id: string;/);
+  assert.doesNotMatch(dts, /"a1"/);
+});
+
+test("custom cap allows larger literal sets", async () => {
+  const schema = await inferSchema(fixture("literal-overflow.json"), {
+    stringLiteralCap: 16,
+  });
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "literal-overflow.json",
+  });
+  assert.match(dts, /"a1"/);
+  assert.match(dts, /"a9"/);
+  assert.doesNotMatch(dts, /id: string;/);
+});
+
+test("literals coexist with other primitives", async () => {
+  const schema = await inferSchema(fixture("literal-mixed.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "literal-mixed.json",
+  });
+  assert.match(dts, /value: "a" \| "b" \| null;/);
+});
