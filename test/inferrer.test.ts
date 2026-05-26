@@ -51,7 +51,7 @@ test("heterogeneous arrays emit a union of distinct shapes", async () => {
     rootName: "Log",
     moduleName: "heterogeneous.json",
   });
-  assert.match(dts, /events: Array<EventsItem \| EventsItem2>/);
+  assert.match(dts, /events: Array<EventsItem \| EventsItem2>;/);
   assert.match(dts, /export interface EventsItem \{/);
   assert.match(dts, /export interface EventsItem2 \{/);
   // The two-literal merged shape.

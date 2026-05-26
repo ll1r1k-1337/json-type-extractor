@@ -175,4 +175,8 @@ test("structural signature distinguishes shapes by literal value", async () => {
   const interfaceCount = (dts.match(/export interface /g) ?? []).length;
   // Root + two event variants (their shapes differ only by the literal value of `type`).
   assert.equal(interfaceCount, 3);
+  assert.match(dts, /x: "left";/);
+  assert.match(dts, /x: "right";/);
+  assert.match(dts, /y: "top";/);
+  assert.match(dts, /y: "bottom";/);
 });

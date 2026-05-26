@@ -140,16 +140,22 @@ class EmitContext {
     );
   }
 
+  /** Sorted, JSON-stringified literal values for a node, or null if literals
+   *  should not be emitted at this node. */
+  private renderedStringLiterals(schema: Schema): string[] | null {
+    if (!this.shouldEmitLiterals(schema)) return null;
+    return [...schema.stringLiterals!].sort().map((s) => JSON.stringify(s));
+  }
+
   typeOf(schema: Schema, hint: string): string {
     if (schema.isEmpty()) return "unknown";
 
     const variants: string[] = [];
 
     for (const p of orderedPrimitives(schema.primitives)) {
-      if (p === "string" && this.shouldEmitLiterals(schema)) {
-        for (const s of [...schema.stringLiterals!].sort()) {
-          variants.push(JSON.stringify(s));
-        }
+      const lits = p === "string" ? this.renderedStringLiterals(schema) : null;
+      if (lits) {
+        for (const s of lits) variants.push(s);
       } else {
         variants.push(p);
       }
@@ -193,15 +199,8 @@ class EmitContext {
     if (schema.isEmpty()) return "unknown";
     const variantSigs: string[] = [];
     for (const p of orderedPrimitives(schema.primitives)) {
-      if (p === "string" && this.shouldEmitLiterals(schema)) {
-        const lits = [...schema.stringLiterals!]
-          .sort()
-          .map((s) => JSON.stringify(s))
-          .join("|");
-        variantSigs.push(lits);
-      } else {
-        variantSigs.push(p);
-      }
+      const lits = p === "string" ? this.renderedStringLiterals(schema) : null;
+      variantSigs.push(lits ? lits.join("|") : p);
     }
     if (schema.arrayElement) {
       variantSigs.push(`Array<${this.signatureOfSchema(schema.arrayElement)}>`);
