@@ -5,19 +5,16 @@
  * the output is wrapped in a `declare module "<filename>" { ... }` block
  * with a default value export, so it can be picked up by TypeScript's module
  * resolution as the type of a JSON import.
+ *
+ * Structurally identical object shapes that appear at different JSON paths
+ * collapse to a single emitted interface via signature-keyed interning.
  */
 
 import type { ObjectShape, PrimitiveType } from "./schema.js";
 import { Schema } from "./schema.js";
 
 export interface EmitOptions {
-  /** Name of the exported root type. Defaults to "Root". */
   readonly rootName?: string;
-  /**
-   * Module name to use in `declare module "<moduleName>" { ... }`. Pass an
-   * empty string or `null` to disable the module wrapper and emit a plain
-   * .d.ts (interfaces + an `export type` alias for the root).
-   */
   readonly moduleName?: string | null;
 }
 
@@ -43,6 +40,9 @@ export function emitDeclaration(
   const lone = onlyObjectShape(schema);
   if (lone !== null) {
     ctx.reserveName(rootName);
+    // Register the root's structural signature BEFORE emission so that any
+    // nested shape with the same structure reuses the user-given root name.
+    ctx.registerShape(lone, rootName);
     ctx.emitInterface(rootName, lone);
   } else {
     const rootType = ctx.typeOf(schema, rootName);
@@ -67,9 +67,16 @@ class EmitContext {
   private readonly used = new Set<string>();
   private readonly interfaces: string[] = [];
   private alias: string | null = null;
+  /** Map from structural signature -> emitted interface name. */
+  private readonly shapeCache = new Map<string, string>();
 
   reserveName(name: string): void {
     this.used.add(name);
+  }
+
+  /** Pre-bind a structural signature to an existing name (used for root). */
+  registerShape(shape: ObjectShape, name: string): void {
+    this.shapeCache.set(this.signatureOfShape(shape), name);
   }
 
   uniqueName(hint: string): string {
@@ -122,19 +129,55 @@ class EmitContext {
       );
     }
 
-    const shapes = [...schema.objectShapes.values()];
-    for (const shape of shapes) {
+    for (const shape of schema.objectShapes.values()) {
       if (shape.keys.length === 0) {
         variants.push("Record<string, never>");
-      } else {
-        const name = this.uniqueName(hint);
-        this.emitInterface(name, shape);
-        variants.push(name);
+        continue;
       }
+      const sig = this.signatureOfShape(shape);
+      const cached = this.shapeCache.get(sig);
+      if (cached !== undefined) {
+        variants.push(cached);
+        continue;
+      }
+      const name = this.uniqueName(hint);
+      // Register BEFORE emitting so that any structurally identical nested
+      // shape encountered while walking this shape's fields reuses this name.
+      this.shapeCache.set(sig, name);
+      this.emitInterface(name, shape);
+      variants.push(name);
     }
 
     if (variants.length === 1) return variants[0]!;
     return variants.join(" | ");
+  }
+
+  /** Pure structural signature for a Schema. No side effects. */
+  signatureOfSchema(schema: Schema): string {
+    if (schema.isEmpty()) return "unknown";
+    const variantSigs: string[] = [];
+    for (const p of orderedPrimitives(schema.primitives)) variantSigs.push(p);
+    if (schema.arrayElement) {
+      variantSigs.push(`Array<${this.signatureOfSchema(schema.arrayElement)}>`);
+    }
+    for (const shape of schema.objectShapes.values()) {
+      if (shape.keys.length === 0) {
+        variantSigs.push("Record<string,never>");
+      } else {
+        variantSigs.push(this.signatureOfShape(shape));
+      }
+    }
+    if (variantSigs.length === 1) return variantSigs[0]!;
+    return [...variantSigs].sort().join("|");
+  }
+
+  /** Pure structural signature for an ObjectShape. No side effects. */
+  signatureOfShape(shape: ObjectShape): string {
+    const parts = shape.keys.map((k) => {
+      const sub = shape.properties.get(k)!;
+      return `${JSON.stringify(k)}:${this.signatureOfSchema(sub)}`;
+    });
+    return `{${parts.join(";")}}`;
   }
 
   renderFlat(): string {

@@ -1,0 +1,4 @@
+{
+  "label": { "position": { "x": 0, "y": 0 }, "text": "hi" },
+  "port":  { "position": { "x": 10, "y": 20 }, "side": "WEST" }
+}

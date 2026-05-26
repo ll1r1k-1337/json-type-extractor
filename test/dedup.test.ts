@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+import { inferSchema } from "../src/inferrer.js";
+import { emitDeclaration } from "../src/emitter.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const fixture = (name: string) =>
+  join(__dirname, "..", "..", "test", "fixtures", name);
+
+function countMatches(haystack: string, re: RegExp): number {
+  const flags = re.flags.includes("g") ? re.flags : re.flags + "g";
+  return (haystack.match(new RegExp(re.source, flags)) ?? []).length;
+}
+
+test("dedup: identical leaf shapes at different paths collapse into one interface", async () => {
+  const schema = await inferSchema(fixture("dedup-basic.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "dedup-basic.json",
+  });
+
+  // Exactly one Position interface.
+  assert.equal(countMatches(dts, /^\s*export interface Position \{/m), 1);
+  // No suffixed duplicates.
+  assert.doesNotMatch(dts, /export interface Position2 \b/);
+  assert.doesNotMatch(dts, /export interface Position3 \b/);
+
+  // Both wrapper interfaces still exist (different shapes).
+  assert.match(dts, /export interface Label \{/);
+  assert.match(dts, /export interface Port \{/);
+
+  // Both wrappers reference the SAME Position type.
+  assert.match(dts, /^\s*position: Position;$/m);
+});
