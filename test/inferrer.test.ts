@@ -19,7 +19,7 @@ test("default emit wraps output in `declare module` with default value", async (
   assert.match(dts, /^declare module "simple\.json" \{$/m);
   assert.match(dts, /^  export interface Simple \{$/m);
   // Members are 4-space indented (2 for the module, 2 for the interface body).
-  assert.match(dts, /^    name: string;$/m);
+  assert.match(dts, /^    name: "Ada";$/m);
   assert.match(dts, /^    age: number;$/m);
   assert.match(dts, /^    active: boolean;$/m);
   assert.match(dts, /^    nickname: null;$/m);
@@ -38,7 +38,7 @@ test("nested objects produce nested interfaces inside the module", async () => {
   assert.match(dts, /declare module "nested\.json" \{/);
   assert.match(dts, /^  export interface Nested \{$/m);
   assert.match(dts, /^    user: User;$/m);
-  assert.match(dts, /^    tags: string\[\];$/m);
+  assert.match(dts, /^    tags: Array<"admin" \| "engineer">;$/m);
   assert.match(dts, /^    scores: number\[\];$/m);
   assert.match(dts, /^  export interface User \{$/m);
   assert.match(dts, /^  export interface Profile \{$/m);
@@ -51,9 +51,13 @@ test("heterogeneous arrays emit a union of distinct shapes", async () => {
     rootName: "Log",
     moduleName: "heterogeneous.json",
   });
-  assert.match(dts, /events: Array<EventsItem \| EventsItem2>;/);
+  assert.match(dts, /events: Array<EventsItem \| EventsItem2>/);
   assert.match(dts, /export interface EventsItem \{/);
   assert.match(dts, /export interface EventsItem2 \{/);
+  // The two-literal merged shape.
+  assert.match(dts, /type: "login" \| "logout";/);
+  // The single-literal purchase shape.
+  assert.match(dts, /type: "purchase";/);
   assert.match(dts, /amount: number;/);
 });
 
@@ -63,7 +67,7 @@ test("primitive-mixed arrays produce a union element type", async () => {
     rootName: "Mix",
     moduleName: "mixed-primitives.json",
   });
-  assert.match(dts, /values: Array<string \| number \| boolean \| null>;/);
+  assert.match(dts, /values: Array<"two" \| number \| boolean \| null>;/);
 });
 
 test("top-level array becomes a `type` alias inside the module", async () => {
@@ -87,7 +91,7 @@ test("unusual property names are quoted as needed", async () => {
   });
   assert.match(dts, /"weird-key": number;/);
   assert.match(dts, /"another key": number;/);
-  assert.match(dts, /"1numeric-start": string;/);
+  assert.match(dts, /"1numeric-start": "x";/);
   assert.match(dts, /"default": boolean;/);
 });
 
@@ -100,7 +104,7 @@ test("--no-module path emits a flat .d.ts without the wrapper", async () => {
   assert.doesNotMatch(dts, /declare module/);
   assert.match(dts, /^export interface Simple \{$/m);
   // No leading two-space indentation when the wrapper is suppressed.
-  assert.match(dts, /^  name: string;$/m);
+  assert.match(dts, /^  name: "Ada";$/m);
 });
 
 test("module name is escaped when it contains special characters", async () => {

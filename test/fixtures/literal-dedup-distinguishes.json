@@ -1,0 +1,4 @@
+{
+  "topLeft": { "x": "left", "y": "top" },
+  "bottomRight": { "x": "right", "y": "bottom" }
+}

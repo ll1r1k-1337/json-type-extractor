@@ -4,6 +4,7 @@ import { Schema } from "../src/schema.js";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { inferSchema } from "../src/inferrer.js";
+import { emitDeclaration } from "../src/emitter.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) =>
@@ -133,4 +134,45 @@ test("inferrer skips literal collection when useStringLiterals=false", async () 
   assert.equal(status.stringLiterals, null);
   assert.equal(status.stringLiteralsOverflowed, false);
   assert.equal(status.primitives.has("string"), true);
+});
+
+test("emitter renders small-enum field as sorted literal union", async () => {
+  const schema = await inferSchema(fixture("literal-small-enum.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "literal-small-enum.json",
+  });
+  assert.match(dts, /status: "active" \| "inactive" \| "pending";/);
+});
+
+test("emitter falls back to string when useStringLiterals=false", async () => {
+  const schema = await inferSchema(fixture("literal-small-enum.json"), {
+    useStringLiterals: false,
+  });
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "literal-small-enum.json",
+    useStringLiterals: false,
+  });
+  assert.match(dts, /status: string;/);
+  assert.doesNotMatch(dts, /"active"/);
+});
+
+test("emitter is deterministic for literal unions", async () => {
+  const a = await inferSchema(fixture("literal-small-enum.json"));
+  const b = await inferSchema(fixture("literal-small-enum.json"));
+  const dtsA = emitDeclaration(a, { rootName: "Root", moduleName: "x.json" });
+  const dtsB = emitDeclaration(b, { rootName: "Root", moduleName: "x.json" });
+  assert.equal(dtsA, dtsB);
+});
+
+test("structural signature distinguishes shapes by literal value", async () => {
+  const schema = await inferSchema(fixture("literal-dedup-distinguishes.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "literal-dedup-distinguishes.json",
+  });
+  const interfaceCount = (dts.match(/export interface /g) ?? []).length;
+  // Root + two event variants (their shapes differ only by the literal value of `type`).
+  assert.equal(interfaceCount, 3);
 });

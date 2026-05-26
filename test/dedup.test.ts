@@ -50,7 +50,7 @@ test("dedup: same keys with different value types stay as distinct interfaces", 
 
   // Their renderings reflect the type difference.
   assert.match(dts, /export interface Numeric \{[^}]*x: number;[^}]*y: number;[^}]*\}/);
-  assert.match(dts, /export interface Textual \{[^}]*x: string;[^}]*y: string;[^}]*\}/);
+  assert.match(dts, /export interface Textual \{[^}]*x: "left";[^}]*y: "top";[^}]*\}/);
 });
 
 test("dedup: wrappers around different inner shapes stay distinct", async () => {

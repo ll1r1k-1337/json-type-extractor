@@ -22,6 +22,10 @@ export interface EmitOptions {
    * .d.ts (interfaces + an `export type` alias for the root).
    */
   readonly moduleName?: string | null;
+  /** Render `Schema`s with bounded literal sets as literal unions
+   *  (`"a" | "b"`) and use literals as structural-signature components.
+   *  Default true. */
+  readonly useStringLiterals?: boolean;
 }
 
 const VALID_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -41,7 +45,9 @@ export function emitDeclaration(
 ): string {
   const rootName = sanitizeTypeName(options.rootName ?? "Root");
   const moduleName = options.moduleName;
-  const ctx = new EmitContext();
+  const ctx = new EmitContext({
+    useStringLiterals: options.useStringLiterals ?? true,
+  });
 
   const lone = onlyObjectShape(schema);
   if (lone !== null) {
@@ -69,12 +75,21 @@ function onlyObjectShape(schema: Schema): ObjectShape | null {
   return shape ?? null;
 }
 
+interface EmitContextOptions {
+  readonly useStringLiterals: boolean;
+}
+
 class EmitContext {
   private readonly used = new Set<string>();
   private readonly interfaces: string[] = [];
   private alias: string | null = null;
   /** Map from structural signature -> emitted interface name. */
   private readonly shapeCache = new Map<string, string>();
+  private readonly options: EmitContextOptions;
+
+  constructor(options: EmitContextOptions) {
+    this.options = options;
+  }
 
   reserveName(name: string): void {
     this.used.add(name);
@@ -116,13 +131,28 @@ class EmitContext {
     this.interfaces.push(lines.join("\n"));
   }
 
+  private shouldEmitLiterals(schema: Schema): boolean {
+    return (
+      this.options.useStringLiterals &&
+      schema.stringLiterals !== null &&
+      !schema.stringLiteralsOverflowed &&
+      schema.stringLiterals.size > 0
+    );
+  }
+
   typeOf(schema: Schema, hint: string): string {
     if (schema.isEmpty()) return "unknown";
 
     const variants: string[] = [];
 
     for (const p of orderedPrimitives(schema.primitives)) {
-      variants.push(p);
+      if (p === "string" && this.shouldEmitLiterals(schema)) {
+        for (const s of [...schema.stringLiterals!].sort()) {
+          variants.push(JSON.stringify(s));
+        }
+      } else {
+        variants.push(p);
+      }
     }
 
     if (schema.arrayElement) {
@@ -162,7 +192,17 @@ class EmitContext {
   private signatureOfSchema(schema: Schema): string {
     if (schema.isEmpty()) return "unknown";
     const variantSigs: string[] = [];
-    for (const p of orderedPrimitives(schema.primitives)) variantSigs.push(p);
+    for (const p of orderedPrimitives(schema.primitives)) {
+      if (p === "string" && this.shouldEmitLiterals(schema)) {
+        const lits = [...schema.stringLiterals!]
+          .sort()
+          .map((s) => JSON.stringify(s))
+          .join("|");
+        variantSigs.push(lits);
+      } else {
+        variantSigs.push(p);
+      }
+    }
     if (schema.arrayElement) {
       variantSigs.push(`Array<${this.signatureOfSchema(schema.arrayElement)}>`);
     }
