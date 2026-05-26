@@ -315,3 +315,17 @@ test("extractTypes honors stringLiteralCap", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("ELK fixture: discriminant promotes Label/Port names in nested children", async () => {
+  const schema = await inferSchema(fixture("dedup-elk-sample.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "ElkSample",
+    moduleName: "dedup-elk-sample.json",
+  });
+  // Inner children array has two type-distinct variants → discriminant naming.
+  assert.match(dts, /export interface Label \{/);
+  assert.match(dts, /export interface Port \{/);
+  // The outer `children` array has a single element (the node), so its variant
+  // keeps the default hint-based name (no discriminant when n=1).
+  assert.match(dts, /export interface ChildrenItem \{/);
+});
