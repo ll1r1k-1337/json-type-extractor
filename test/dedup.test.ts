@@ -34,4 +34,5 @@ test("dedup: identical leaf shapes at different paths collapse into one interfac
 
   // Both wrappers reference the SAME Position type.
   assert.match(dts, /^\s*position: Position;$/m);
+  assert.equal(countMatches(dts, /position: Position;/g), 2);
 });

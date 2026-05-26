@@ -14,7 +14,13 @@ import type { ObjectShape, PrimitiveType } from "./schema.js";
 import { Schema } from "./schema.js";
 
 export interface EmitOptions {
+  /** Name of the exported root type. Defaults to "Root". */
   readonly rootName?: string;
+  /**
+   * Module name to use in `declare module "<moduleName>" { ... }`. Pass an
+   * empty string or `null` to disable the module wrapper and emit a plain
+   * .d.ts (interfaces + an `export type` alias for the root).
+   */
   readonly moduleName?: string | null;
 }
 
