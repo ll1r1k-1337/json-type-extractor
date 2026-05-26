@@ -1,0 +1,4 @@
+{
+  "numeric": { "x": 1, "y": 2 },
+  "textual": { "x": "left", "y": "top" }
+}

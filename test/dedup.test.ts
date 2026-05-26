@@ -36,3 +36,19 @@ test("dedup: identical leaf shapes at different paths collapse into one interfac
   assert.match(dts, /^\s*position: Position;$/m);
   assert.equal(countMatches(dts, /position: Position;/g), 2);
 });
+
+test("dedup: same keys with different value types stay as distinct interfaces", async () => {
+  const schema = await inferSchema(fixture("dedup-distinct-types.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "dedup-distinct-types.json",
+  });
+
+  // Two distinct interfaces, because field types differ.
+  assert.equal(countMatches(dts, /^\s*export interface Numeric \{/m), 1);
+  assert.equal(countMatches(dts, /^\s*export interface Textual \{/m), 1);
+
+  // Their renderings reflect the type difference.
+  assert.match(dts, /^\s*export interface Numeric \{[\s\S]*?x: number;[\s\S]*?y: number;[\s\S]*?\}/m);
+  assert.match(dts, /^\s*export interface Textual \{[\s\S]*?x: string;[\s\S]*?y: string;[\s\S]*?\}/m);
+});
