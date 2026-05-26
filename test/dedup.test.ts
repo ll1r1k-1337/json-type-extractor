@@ -52,3 +52,19 @@ test("dedup: same keys with different value types stay as distinct interfaces", 
   assert.match(dts, /export interface Numeric \{[^}]*x: number;[^}]*y: number;[^}]*\}/);
   assert.match(dts, /export interface Textual \{[^}]*x: string;[^}]*y: string;[^}]*\}/);
 });
+
+test("dedup: wrappers around different inner shapes stay distinct", async () => {
+  const schema = await inferSchema(fixture("dedup-nested-distinct.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "dedup-nested-distinct.json",
+  });
+
+  // Two distinct Metadata interfaces because their inner Options shapes differ.
+  assert.equal(countMatches(dts, /^\s*export interface Metadata \{/m), 1);
+  assert.equal(countMatches(dts, /^\s*export interface Metadata2 \{/m), 1);
+
+  // Two distinct Options interfaces (different key sets).
+  assert.equal(countMatches(dts, /^\s*export interface Options \{/m), 1);
+  assert.equal(countMatches(dts, /^\s*export interface Options2 \{/m), 1);
+});

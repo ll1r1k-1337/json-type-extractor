@@ -1,0 +1,12 @@
+{
+  "alpha": {
+    "metadata": {
+      "options": { "side": "WEST", "offset": "1" }
+    }
+  },
+  "beta": {
+    "metadata": {
+      "options": { "padding": "10", "spacing": "2.0", "minSize": "(50,30)" }
+    }
+  }
+}
