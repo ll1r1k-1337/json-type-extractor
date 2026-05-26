@@ -40,6 +40,11 @@ export interface ExtractOptions {
    * the module wrapper.
    */
   readonly moduleName?: string | null;
+  /** See `InferOptions.useStringLiterals` / `EmitOptions.useStringLiterals`.
+   *  Default true. */
+  readonly useStringLiterals?: boolean;
+  /** See `InferOptions.stringLiteralCap`. Default 8. */
+  readonly stringLiteralCap?: number;
 }
 
 export interface ExtractResult {
@@ -59,9 +64,11 @@ export async function extractTypes(
   const rootName = options.rootName ?? defaultRootName(input);
   const moduleName =
     options.moduleName === undefined ? defaultModuleName(input) : options.moduleName;
+  const useStringLiterals = options.useStringLiterals ?? true;
+  const stringLiteralCap = options.stringLiteralCap ?? 8;
 
-  const schema = await inferSchema(input);
-  const emitOpts: EmitOptions = { rootName, moduleName };
+  const schema = await inferSchema(input, { useStringLiterals, stringLiteralCap });
+  const emitOpts: EmitOptions = { rootName, moduleName, useStringLiterals };
   const declaration = emitDeclaration(schema, emitOpts);
   await writeFile(output, declaration, "utf8");
 

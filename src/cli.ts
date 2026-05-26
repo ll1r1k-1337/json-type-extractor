@@ -20,6 +20,8 @@ interface ParsedArgs {
   output?: string;
   rootName?: string;
   moduleName?: string | null; // null = explicit --no-module
+  useStringLiterals?: boolean;
+  stringLiteralCap?: number;
   showHelp: boolean;
 }
 
@@ -43,6 +45,22 @@ function parseArgs(argv: readonly string[]): ParsedArgs {
       args.rootName = a.slice("--root=".length);
     } else if (a && a.startsWith("--module=")) {
       args.moduleName = a.slice("--module=".length);
+    } else if (a === "--no-string-literals") {
+      args.useStringLiterals = false;
+    } else if (a === "--string-literals-max") {
+      const raw = argv[++i];
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n <= 0) {
+        throw new Error(`--string-literals-max must be a positive integer (got: ${raw})`);
+      }
+      args.stringLiteralCap = n;
+    } else if (a && a.startsWith("--string-literals-max=")) {
+      const raw = a.slice("--string-literals-max=".length);
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n <= 0) {
+        throw new Error(`--string-literals-max must be a positive integer (got: ${raw})`);
+      }
+      args.stringLiteralCap = n;
     } else if (a && !a.startsWith("-")) {
       if (args.input === undefined) args.input = a;
     } else {
@@ -58,18 +76,24 @@ Usage:
   json-type-extractor <input.json> [options]
 
 Options:
-  -o, --out <path>      Output path. Defaults to <input>.d.ts.
-  -r, --root <name>     Name of the root type. Defaults to the input file's
-                        base name in PascalCase.
-  -m, --module <name>   Module name used in \`declare module "<name>" { ... }\`.
-                        Defaults to the input file's base name (e.g. test.json).
-      --no-module       Emit a plain .d.ts with no \`declare module\` wrapper.
-  -h, --help            Show this help.
+  -o, --out <path>              Output path. Defaults to <input>.d.ts.
+  -r, --root <name>             Name of the root type. Defaults to the input
+                                file's base name in PascalCase.
+  -m, --module <name>           Module name used in \`declare module "<name>" { ... }\`.
+                                Defaults to the input file's base name.
+      --no-module               Emit a plain .d.ts with no module wrapper.
+      --no-string-literals      Disable literal narrowing and discriminant-based
+                                variant naming. Strings emit as \`string\`.
+      --string-literals-max <N> Max distinct literal values per field before
+                                falling back to \`string\`. Default: 8.
+  -h, --help                    Show this help.
 
 Examples:
   json-type-extractor users.json
   json-type-extractor data.json --out types/data.d.ts --root Data
   json-type-extractor config.json --module "@app/config"
+  json-type-extractor events.json --no-string-literals
+  json-type-extractor api.json --string-literals-max 16
 `;
 
 async function main(): Promise<void> {
@@ -94,7 +118,14 @@ async function main(): Promise<void> {
 
   const startedAt = Date.now();
   try {
-    await extractTypes({ input, output, rootName, moduleName });
+    await extractTypes({
+      input,
+      output,
+      rootName,
+      moduleName,
+      useStringLiterals: args.useStringLiterals,
+      stringLiteralCap: args.stringLiteralCap,
+    });
   } catch (err) {
     process.stderr.write(`Error: ${(err as Error).message}\n`);
     process.exit(1);

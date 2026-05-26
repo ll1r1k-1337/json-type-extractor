@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { inferSchema } from "../src/inferrer.js";
 import { emitDeclaration } from "../src/emitter.js";
+import { extractTypes } from "../src/index.js";
+import { tmpdir } from "node:os";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) =>
@@ -273,4 +276,42 @@ test("discriminant naming survives an empty-key sibling shape", async () => {
   assert.match(dts, /export interface Beta \{/);
   assert.match(dts, /items: Array<Alpha \| Beta \| Record<string, never>>;/);
   assert.doesNotMatch(dts, /ItemsItem/);
+});
+
+test("extractTypes threads useStringLiterals to inferrer and emitter", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jte-"));
+  try {
+    const out = join(dir, "out.d.ts");
+    await extractTypes({
+      input: fixture("discriminant-type.json"),
+      output: out,
+      rootName: "Root",
+      moduleName: "discriminant-type.json",
+      useStringLiterals: false,
+    });
+    const text = await readFile(out, "utf8");
+    assert.doesNotMatch(text, /export interface Login/);
+    assert.match(text, /EventsItem/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("extractTypes honors stringLiteralCap", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jte-"));
+  try {
+    const out = join(dir, "out.d.ts");
+    await extractTypes({
+      input: fixture("literal-overflow.json"),
+      output: out,
+      rootName: "Root",
+      moduleName: "literal-overflow.json",
+      stringLiteralCap: 16,
+    });
+    const text = await readFile(out, "utf8");
+    assert.match(text, /"a1"/);
+    assert.match(text, /"a9"/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
