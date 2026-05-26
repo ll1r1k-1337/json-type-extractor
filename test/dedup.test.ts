@@ -49,6 +49,6 @@ test("dedup: same keys with different value types stay as distinct interfaces", 
   assert.equal(countMatches(dts, /^\s*export interface Textual \{/m), 1);
 
   // Their renderings reflect the type difference.
-  assert.match(dts, /^\s*export interface Numeric \{[\s\S]*?x: number;[\s\S]*?y: number;[\s\S]*?\}/m);
-  assert.match(dts, /^\s*export interface Textual \{[\s\S]*?x: string;[\s\S]*?y: string;[\s\S]*?\}/m);
+  assert.match(dts, /export interface Numeric \{[^}]*x: number;[^}]*y: number;[^}]*\}/);
+  assert.match(dts, /export interface Textual \{[^}]*x: string;[^}]*y: string;[^}]*\}/);
 });
