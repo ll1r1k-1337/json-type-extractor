@@ -262,3 +262,15 @@ test("useStringLiterals=false disables discriminant naming", async () => {
   assert.doesNotMatch(dts, /export interface Logout/);
   assert.match(dts, /EventsItem/);
 });
+
+test("discriminant naming survives an empty-key sibling shape", async () => {
+  const schema = await inferSchema(fixture("discriminant-with-empty-sibling.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "discriminant-with-empty-sibling.json",
+  });
+  assert.match(dts, /export interface Alpha \{/);
+  assert.match(dts, /export interface Beta \{/);
+  assert.match(dts, /items: Array<Alpha \| Beta \| Record<string, never>>;/);
+  assert.doesNotMatch(dts, /ItemsItem/);
+});

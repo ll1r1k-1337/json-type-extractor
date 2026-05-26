@@ -1,0 +1,7 @@
+{
+  "items": [
+    { "type": "alpha", "a": 1 },
+    { "type": "beta", "b": 2 },
+    {}
+  ]
+}

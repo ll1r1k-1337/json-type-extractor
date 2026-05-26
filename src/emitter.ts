@@ -247,7 +247,9 @@ class EmitContext {
     }
 
     const shapes = [...schema.objectShapes.values()];
-    const discriminant = shapes.length >= 2 ? this.findDiscriminant(shapes) : null;
+    const namedShapes = shapes.filter((s) => s.keys.length > 0);
+    const discriminant =
+      namedShapes.length >= 2 ? this.findDiscriminant(namedShapes) : null;
     for (const shape of shapes) {
       if (shape.keys.length === 0) {
         variants.push("Record<string, never>");
