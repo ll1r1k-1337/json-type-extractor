@@ -21,4 +21,5 @@ test("Schema.observeStringValue marks overflow once cap is exceeded", () => {
   s.observeStringValue("e", 3);
   assert.equal(s.stringLiteralsOverflowed, true);
   assert.equal(s.stringLiterals, null);
+  assert.equal(s.observations, 5);
 });
