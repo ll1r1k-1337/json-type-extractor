@@ -89,3 +89,22 @@ test("dedup: wrappers around identical inner shapes collapse recursively", async
   assert.match(dts, /^\s*origin: Destination;$/m);
   assert.match(dts, /^\s*destination: Destination;$/m);
 });
+
+test("dedup: user-given root name is preserved when root is a lone object shape", async () => {
+  const schema = await inferSchema(fixture("dedup-root-shape.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Vec2",
+    moduleName: "dedup-root-shape.json",
+  });
+
+  // Exactly one interface, named exactly as the user requested.
+  assert.equal(countMatches(dts, /^\s*export interface Vec2 \{/m), 1);
+  // No accidental suffixed duplicate caused by re-emission.
+  assert.doesNotMatch(dts, /export interface Vec22/);
+  // No fallback hint-derived name leaked in.
+  assert.doesNotMatch(dts, /export interface Position/);
+
+  // Body is rendered correctly.
+  assert.match(dts, /^\s*x: number;$/m);
+  assert.match(dts, /^\s*y: number;$/m);
+});
