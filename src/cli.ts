@@ -5,7 +5,8 @@
  * Usage:
  *   json-type-extractor <input.json> [--out <output.d.ts>]
  *                                    [--root <Name>] [--module <name>]
- *                                    [--no-module]
+ *                                    [--no-module] [--no-string-literals]
+ *                                    [--string-literals-max <N>]
  */
 
 import {

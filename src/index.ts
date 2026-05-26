@@ -19,6 +19,7 @@ export { inferSchema } from "./inferrer.js";
 export { emitDeclaration } from "./emitter.js";
 export { Schema } from "./schema.js";
 export type { EmitOptions } from "./emitter.js";
+export type { InferOptions } from "./inferrer.js";
 export type { ObjectShape, PrimitiveType } from "./schema.js";
 
 export interface ExtractOptions {
