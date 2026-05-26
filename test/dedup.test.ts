@@ -68,3 +68,24 @@ test("dedup: wrappers around different inner shapes stay distinct", async () => 
   assert.equal(countMatches(dts, /^\s*export interface Options \{/m), 1);
   assert.equal(countMatches(dts, /^\s*export interface Options2 \{/m), 1);
 });
+
+test("dedup: wrappers around identical inner shapes collapse recursively", async () => {
+  const schema = await inferSchema(fixture("dedup-nested-identical.json"));
+  const dts = emitDeclaration(schema, {
+    rootName: "Root",
+    moduleName: "dedup-nested-identical.json",
+  });
+
+  // Exactly one Point interface AND exactly one wrapper interface.
+  // Note: schema.ts sorts keys alphabetically, so "destination" < "origin" and
+  // Destination wins the naming race for the shared wrapper interface.
+  assert.equal(countMatches(dts, /^\s*export interface Point \{/m), 1);
+  assert.equal(countMatches(dts, /^\s*export interface Destination \{/m), 1);
+  assert.doesNotMatch(dts, /export interface Origin/);
+  assert.doesNotMatch(dts, /export interface Destination2/);
+  assert.doesNotMatch(dts, /export interface Point2/);
+
+  // Both root fields reference the same wrapper type.
+  assert.match(dts, /^\s*origin: Destination;$/m);
+  assert.match(dts, /^\s*destination: Destination;$/m);
+});
