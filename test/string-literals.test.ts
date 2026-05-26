@@ -36,7 +36,7 @@ test("Schema.absorb merges string literal sets", () => {
   assert.deepEqual([...(a.stringLiterals ?? [])].sort(), ["x", "y", "z"]);
 });
 
-test("Schema.absorb inherits overflow from either side", () => {
+test("Schema.absorb inherits overflow from other side", () => {
   const a = new Schema();
   const b = new Schema();
   a.observeStringValue("x", 8);
@@ -57,4 +57,47 @@ test("Schema.absorb re-checks cap after merging", () => {
   a.absorb(b, 3);
   assert.equal(a.stringLiteralsOverflowed, true);
   assert.equal(a.stringLiterals, null);
+});
+
+test("Schema.absorb keeps this overflowed when this is overflowed and other has literals", () => {
+  const a = new Schema();
+  const b = new Schema();
+  for (const c of ["1", "2", "3", "4", "5"]) a.observeStringValue(c, 3);
+  b.observeStringValue("x", 8);
+  assert.equal(a.stringLiteralsOverflowed, true);
+  a.absorb(b, 8);
+  assert.equal(a.stringLiteralsOverflowed, true);
+  assert.equal(a.stringLiterals, null);
+});
+
+test("Schema.absorb threads cap into arrayElement merges", () => {
+  const a = new Schema();
+  const b = new Schema();
+  const ae = a.observeArray();
+  ae.observeStringValue("x", 8);
+  ae.observeStringValue("y", 8);
+  const be = b.observeArray();
+  be.observeStringValue("z", 8);
+  be.observeStringValue("w", 8);
+  a.absorb(b, 3); // {x,y,z,w} > 3 → arrayElement merge should overflow
+  assert.equal(a.arrayElement!.stringLiteralsOverflowed, true);
+  assert.equal(a.arrayElement!.stringLiterals, null);
+});
+
+test("Schema.absorb threads cap into shape property merges", () => {
+  const a = new Schema();
+  const b = new Schema();
+  // Both schemas observe the same shape {k:string}, and absorb should
+  // merge the per-property literal sets honoring cap.
+  const aShape = a.observeObjectShape(["k"]);
+  aShape.properties.get("k")!.observeStringValue("x", 8);
+  aShape.properties.get("k")!.observeStringValue("y", 8);
+  const bShape = b.observeObjectShape(["k"]);
+  bShape.properties.get("k")!.observeStringValue("z", 8);
+  bShape.properties.get("k")!.observeStringValue("w", 8);
+  a.absorb(b, 3); // {x,y,z,w} > 3 → property merge should overflow
+  const mergedShape = [...a.objectShapes.values()][0]!;
+  const mergedField = mergedShape.properties.get("k")!;
+  assert.equal(mergedField.stringLiteralsOverflowed, true);
+  assert.equal(mergedField.stringLiterals, null);
 });
