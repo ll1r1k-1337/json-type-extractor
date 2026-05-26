@@ -159,7 +159,7 @@ class EmitContext {
   }
 
   /** Pure structural signature for a Schema. No side effects. */
-  signatureOfSchema(schema: Schema): string {
+  private signatureOfSchema(schema: Schema): string {
     if (schema.isEmpty()) return "unknown";
     const variantSigs: string[] = [];
     for (const p of orderedPrimitives(schema.primitives)) variantSigs.push(p);
@@ -178,7 +178,7 @@ class EmitContext {
   }
 
   /** Pure structural signature for an ObjectShape. No side effects. */
-  signatureOfShape(shape: ObjectShape): string {
+  private signatureOfShape(shape: ObjectShape): string {
     const parts = shape.keys.map((k) => {
       const sub = shape.properties.get(k)!;
       return `${JSON.stringify(k)}:${this.signatureOfSchema(sub)}`;
