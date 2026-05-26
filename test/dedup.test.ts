@@ -23,14 +23,14 @@ test("dedup: identical leaf shapes at different paths collapse into one interfac
   });
 
   // Exactly one Position interface.
-  assert.equal(countMatches(dts, /^\s*export interface Position \{/m), 1);
+  assert.equal(countMatches(dts, /export interface Position(?![A-Za-z0-9_$])/g), 1);
   // No suffixed duplicates.
-  assert.doesNotMatch(dts, /export interface Position2 \b/);
-  assert.doesNotMatch(dts, /export interface Position3 \b/);
+  assert.doesNotMatch(dts, /export interface Position2/);
+  assert.doesNotMatch(dts, /export interface Position3/);
 
   // Both wrapper interfaces still exist (different shapes).
-  assert.match(dts, /export interface Label \{/);
-  assert.match(dts, /export interface Port \{/);
+  assert.match(dts, /export interface Label(?![A-Za-z0-9_$])/);
+  assert.match(dts, /export interface Port(?![A-Za-z0-9_$])/);
 
   // Both wrappers reference the SAME Position type.
   assert.match(dts, /^\s*position: Position;$/m);
