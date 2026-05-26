@@ -22,6 +22,11 @@ type Frame =
 
 export interface InferOptions {
   readonly maxBytes?: number;
+  /** Enable per-Schema-node string literal tracking. Default true. */
+  readonly useStringLiterals?: boolean;
+  /** Maximum distinct string values to retain per node before falling back
+   *  to plain `string`. Default 8. */
+  readonly stringLiteralCap?: number;
 }
 
 export function inferSchema(
@@ -29,6 +34,8 @@ export function inferSchema(
   options: InferOptions = {},
 ): Promise<Schema> {
   const root = new Schema();
+  const useStringLiterals = options.useStringLiterals ?? true;
+  const cap = options.stringLiteralCap ?? 8;
   const stack: Frame[] = [{ kind: "root", target: root }];
 
   const targetForValue = (): Schema => {
@@ -85,7 +92,7 @@ export function inferSchema(
           const shape = top.parent.observeObjectShape(top.keys);
           for (const [k, pendingSub] of top.pending) {
             const canonical = shape.properties.get(k);
-            if (canonical) canonical.absorb(pendingSub);
+            if (canonical) canonical.absorb(pendingSub, cap);
           }
           break;
         }
@@ -111,7 +118,11 @@ export function inferSchema(
           break;
         }
         case "stringValue":
-          targetForValue().observePrimitive("string");
+          if (useStringLiterals) {
+            targetForValue().observeStringValue(String(token.value), cap);
+          } else {
+            targetForValue().observePrimitive("string");
+          }
           break;
         case "numberValue":
           targetForValue().observePrimitive("number");

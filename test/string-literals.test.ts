@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Schema } from "../src/schema.js";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { inferSchema } from "../src/inferrer.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const fixture = (name: string) =>
+  join(__dirname, "..", "..", "test", "fixtures", name);
 
 test("Schema.observeStringValue records distinct values up to cap", () => {
   const s = new Schema();
@@ -100,4 +107,30 @@ test("Schema.absorb threads cap into shape property merges", () => {
   const mergedField = mergedShape.properties.get("k")!;
   assert.equal(mergedField.stringLiteralsOverflowed, true);
   assert.equal(mergedField.stringLiterals, null);
+});
+
+test("inferrer collects string literals when useStringLiterals=true (default)", async () => {
+  const schema = await inferSchema(fixture("literal-small-enum.json"));
+  const rootShape = [...schema.objectShapes.values()][0]!;
+  const entriesArray = rootShape.properties.get("entries")!.arrayElement!;
+  const itemShape = [...entriesArray.objectShapes.values()][0]!;
+  const status = itemShape.properties.get("status")!;
+  assert.equal(status.stringLiteralsOverflowed, false);
+  assert.deepEqual(
+    [...(status.stringLiterals ?? [])].sort(),
+    ["active", "inactive", "pending"],
+  );
+});
+
+test("inferrer skips literal collection when useStringLiterals=false", async () => {
+  const schema = await inferSchema(fixture("literal-small-enum.json"), {
+    useStringLiterals: false,
+  });
+  const rootShape = [...schema.objectShapes.values()][0]!;
+  const entriesArray = rootShape.properties.get("entries")!.arrayElement!;
+  const itemShape = [...entriesArray.objectShapes.values()][0]!;
+  const status = itemShape.properties.get("status")!;
+  assert.equal(status.stringLiterals, null);
+  assert.equal(status.stringLiteralsOverflowed, false);
+  assert.equal(status.primitives.has("string"), true);
 });
