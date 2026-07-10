@@ -45,7 +45,7 @@ export function emitDeclaration(
 ): string {
   const rootName = sanitizeTypeName(options.rootName ?? "Root");
   const moduleName = options.moduleName;
-  const ctx = new EmitContext({
+  const ctx = new EmitContext(schema, {
     useStringLiterals: options.useStringLiterals ?? true,
   });
 
@@ -83,6 +83,141 @@ function intersect<T>(a: Set<T>, b: Set<T>): Set<T> {
   return out;
 }
 
+interface StructuralIndex {
+  readonly schemaIds: WeakMap<Schema, number>;
+  readonly shapeIds: WeakMap<ObjectShape, number>;
+}
+
+type StructuralFrame =
+  | { readonly kind: "schema"; readonly node: Schema; readonly exiting: boolean }
+  | { readonly kind: "shape"; readonly node: ObjectShape; readonly exiting: boolean };
+
+function sortedLiteralValues(
+  schema: Schema,
+  useStringLiterals: boolean,
+): string[] | null {
+  if (!useStringLiterals) return null;
+  if (schema.stringLiterals === null) return null;
+  if (schema.stringLiteralsOverflowed) return null;
+  if (schema.stringLiterals.size === 0) return null;
+  return [...schema.stringLiterals].sort();
+}
+
+function buildStructuralIndex(
+  root: Schema,
+  useStringLiterals: boolean,
+): StructuralIndex {
+  const schemaIds = new WeakMap<Schema, number>();
+  const shapeIds = new WeakMap<ObjectShape, number>();
+  const activeSchemas = new WeakSet<Schema>();
+  const activeShapes = new WeakSet<ObjectShape>();
+  const schemaKeyIds = new Map<string, number>();
+  const shapeKeyIds = new Map<string, number>();
+  let nextSchemaId = 1;
+  let nextShapeId = 1;
+  const frames: StructuralFrame[] = [
+    { kind: "schema", node: root, exiting: false },
+  ];
+
+  while (frames.length > 0) {
+    const frame = frames.pop()!;
+    if (frame.kind === "schema") {
+      const schema = frame.node;
+      if (!frame.exiting) {
+        if (schemaIds.has(schema)) continue;
+        if (activeSchemas.has(schema)) {
+          throw new Error("emitDeclaration: cyclic Schema graph");
+        }
+        activeSchemas.add(schema);
+        frames.push({ kind: "schema", node: schema, exiting: true });
+        const shapes = [...schema.objectShapes.values()];
+        for (let i = shapes.length - 1; i >= 0; i--) {
+          frames.push({ kind: "shape", node: shapes[i]!, exiting: false });
+        }
+        if (schema.arrayElement !== null) {
+          frames.push({
+            kind: "schema",
+            node: schema.arrayElement,
+            exiting: false,
+          });
+        }
+        continue;
+      }
+
+      const arrayId = schema.arrayElement === null
+        ? null
+        : schemaIds.get(schema.arrayElement);
+      if (schema.arrayElement !== null && arrayId === undefined) {
+        throw new Error("emitDeclaration: incomplete structural index");
+      }
+      const objectIds = [...schema.objectShapes.values()].map((shape) => {
+        const id = shapeIds.get(shape);
+        if (id === undefined) {
+          throw new Error("emitDeclaration: incomplete structural index");
+        }
+        return id;
+      }).sort((a, b) => a - b);
+      const primitiveVariants = orderedPrimitives(schema.primitives).map((p) => {
+        const literals = p === "string"
+          ? sortedLiteralValues(schema, useStringLiterals)
+          : null;
+        return literals === null
+          ? ["primitive", p]
+          : ["literals", literals];
+      });
+      const key = JSON.stringify([primitiveVariants, arrayId, objectIds]);
+      let id = schemaKeyIds.get(key);
+      if (id === undefined) {
+        id = nextSchemaId++;
+        schemaKeyIds.set(key, id);
+      }
+      schemaIds.set(schema, id);
+      activeSchemas.delete(schema);
+      continue;
+    }
+
+    const shape = frame.node;
+    if (!frame.exiting) {
+      if (shapeIds.has(shape)) continue;
+      if (activeShapes.has(shape)) {
+        throw new Error("emitDeclaration: cyclic Schema graph");
+      }
+      activeShapes.add(shape);
+      frames.push({ kind: "shape", node: shape, exiting: true });
+      for (let i = shape.keys.length - 1; i >= 0; i--) {
+        const child = shape.properties.get(shape.keys[i]!);
+        if (child === undefined) {
+          throw new Error("emitDeclaration: incomplete structural index");
+        }
+        frames.push({ kind: "schema", node: child, exiting: false });
+      }
+      continue;
+    }
+
+    const fields = shape.keys.map((key) => {
+      const child = shape.properties.get(key);
+      if (child === undefined) {
+        throw new Error("emitDeclaration: incomplete structural index");
+      }
+      const childId = schemaIds.get(child);
+      if (childId === undefined) {
+        throw new Error("emitDeclaration: incomplete structural index");
+      }
+      return [key, childId] as const;
+    });
+    const key = JSON.stringify(fields);
+    let id = shapeKeyIds.get(key);
+    if (id === undefined) {
+      id = nextShapeId++;
+      shapeKeyIds.set(key, id);
+    }
+    shapeIds.set(shape, id);
+    activeShapes.delete(shape);
+  }
+
+  return { schemaIds, shapeIds };
+}
+
 interface EmitContextOptions {
   readonly useStringLiterals: boolean;
 }
@@ -91,21 +226,32 @@ class EmitContext {
   private readonly used = new Set<string>();
   private readonly interfaces: string[] = [];
   private alias: string | null = null;
-  /** Map from structural signature -> emitted interface name. */
-  private readonly shapeCache = new Map<string, string>();
+  private readonly shapeCache = new Map<number, string>();
   private readonly options: EmitContextOptions;
+  private readonly structuralIndex: StructuralIndex;
 
-  constructor(options: EmitContextOptions) {
+  constructor(rootSchema: Schema, options: EmitContextOptions) {
     this.options = options;
+    this.structuralIndex = buildStructuralIndex(
+      rootSchema,
+      options.useStringLiterals,
+    );
+  }
+
+  private shapeId(shape: ObjectShape): number {
+    const id = this.structuralIndex.shapeIds.get(shape);
+    if (id === undefined) {
+      throw new Error("emitDeclaration: incomplete structural index");
+    }
+    return id;
   }
 
   reserveName(name: string): void {
     this.used.add(name);
   }
 
-  /** Pre-bind a structural signature to an existing name (used for root). */
   registerShape(shape: ObjectShape, name: string): void {
-    this.shapeCache.set(this.signatureOfShape(shape), name);
+    this.shapeCache.set(this.shapeId(shape), name);
   }
 
   uniqueName(hint: string): string {
@@ -139,20 +285,12 @@ class EmitContext {
     this.interfaces.push(lines.join("\n"));
   }
 
-  private shouldEmitLiterals(schema: Schema): boolean {
-    return (
-      this.options.useStringLiterals &&
-      schema.stringLiterals !== null &&
-      !schema.stringLiteralsOverflowed &&
-      schema.stringLiterals.size > 0
-    );
-  }
-
-  /** Sorted, JSON-stringified literal values for a node, or null if literals
-   *  should not be emitted at this node. */
   private renderedStringLiterals(schema: Schema): string[] | null {
-    if (!this.shouldEmitLiterals(schema)) return null;
-    return [...schema.stringLiterals!].sort().map((s) => JSON.stringify(s));
+    const values = sortedLiteralValues(
+      schema,
+      this.options.useStringLiterals,
+    );
+    return values === null ? null : values.map((s) => JSON.stringify(s));
   }
 
   /**
@@ -255,8 +393,8 @@ class EmitContext {
         variants.push("Record<string, never>");
         continue;
       }
-      const sig = this.signatureOfShape(shape);
-      const cached = this.shapeCache.get(sig);
+      const shapeId = this.shapeId(shape);
+      const cached = this.shapeCache.get(shapeId);
       if (cached !== undefined) {
         variants.push(cached);
         continue;
@@ -266,46 +404,13 @@ class EmitContext {
           ? this.discriminantHintFor(shape, discriminant, hint)
           : hint;
       const name = this.uniqueName(variantHint);
-      // Register BEFORE emitting so that any structurally identical nested
-      // shape encountered while walking this shape's fields reuses this name.
-      this.shapeCache.set(sig, name);
+      this.shapeCache.set(shapeId, name);
       this.emitInterface(name, shape);
       variants.push(name);
     }
 
     if (variants.length === 1) return variants[0]!;
     return variants.join(" | ");
-  }
-
-  /** Pure structural signature for a Schema. No side effects. */
-  private signatureOfSchema(schema: Schema): string {
-    if (schema.isEmpty()) return "unknown";
-    const variantSigs: string[] = [];
-    for (const p of orderedPrimitives(schema.primitives)) {
-      const lits = p === "string" ? this.renderedStringLiterals(schema) : null;
-      variantSigs.push(lits ? lits.join("|") : p);
-    }
-    if (schema.arrayElement) {
-      variantSigs.push(`Array<${this.signatureOfSchema(schema.arrayElement)}>`);
-    }
-    for (const shape of schema.objectShapes.values()) {
-      if (shape.keys.length === 0) {
-        variantSigs.push("Record<string,never>");
-      } else {
-        variantSigs.push(this.signatureOfShape(shape));
-      }
-    }
-    if (variantSigs.length === 1) return variantSigs[0]!;
-    return [...variantSigs].sort().join("|");
-  }
-
-  /** Pure structural signature for an ObjectShape. No side effects. */
-  private signatureOfShape(shape: ObjectShape): string {
-    const parts = shape.keys.map((k) => {
-      const sub = shape.properties.get(k)!;
-      return `${JSON.stringify(k)}:${this.signatureOfSchema(sub)}`;
-    });
-    return `{${parts.join(";")}}`;
   }
 
   renderFlat(): string {
