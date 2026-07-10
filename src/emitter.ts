@@ -222,6 +222,59 @@ interface EmitContextOptions {
   readonly useStringLiterals: boolean;
 }
 
+interface TypeFrame {
+  readonly kind: "type";
+  readonly schema: Schema;
+  readonly hint: string;
+  stage: "start" | "afterArray" | "shapes" | "afterInterface";
+  readonly variants: string[];
+  shapes: ObjectShape[];
+  shapeIndex: number;
+  discriminant: string | null;
+  pendingShapeName: string | null;
+}
+
+interface InterfaceFrame {
+  readonly kind: "interface";
+  readonly name: string;
+  readonly shape: ObjectShape;
+  stage: "properties" | "afterProperty";
+  propertyIndex: number;
+  readonly lines: string[];
+  pendingPropertyName: string | null;
+}
+
+type EmitFrame = TypeFrame | InterfaceFrame;
+
+function createTypeFrame(schema: Schema, hint: string): TypeFrame {
+  return {
+    kind: "type",
+    schema,
+    hint,
+    stage: "start",
+    variants: [],
+    shapes: [],
+    shapeIndex: 0,
+    discriminant: null,
+    pendingShapeName: null,
+  };
+}
+
+function createInterfaceFrame(
+  name: string,
+  shape: ObjectShape,
+): InterfaceFrame {
+  return {
+    kind: "interface",
+    name,
+    shape,
+    stage: "properties",
+    propertyIndex: 0,
+    lines: [`export interface ${name} {`],
+    pendingPropertyName: null,
+  };
+}
+
 class EmitContext {
   private readonly used = new Set<string>();
   private readonly interfaces: string[] = [];
@@ -272,17 +325,178 @@ class EmitContext {
   }
 
   emitInterface(name: string, shape: ObjectShape): void {
-    const lines: string[] = [];
-    lines.push(`export interface ${name} {`);
-    for (const key of shape.keys) {
-      const sub = shape.properties.get(key);
-      if (!sub) continue;
-      const propType = this.typeOf(sub, propertyHintFor(name, key));
-      const propName = formatPropertyName(key);
-      lines.push(`  ${propName}: ${propType};`);
+    const result = this.run(createInterfaceFrame(name, shape));
+    if (result !== undefined) {
+      throw new Error("emitDeclaration: emitter frame invariant");
     }
-    lines.push("}");
-    this.interfaces.push(lines.join("\n"));
+  }
+
+  typeOf(schema: Schema, hint: string): string {
+    const result = this.run(createTypeFrame(schema, hint));
+    if (result === undefined) {
+      throw new Error("emitDeclaration: emitter frame invariant");
+    }
+    return result;
+  }
+
+  private prepareShapes(frame: TypeFrame): void {
+    frame.shapes = [...frame.schema.objectShapes.values()];
+    const namedShapes = frame.shapes.filter((shape) => shape.keys.length > 0);
+    frame.discriminant = namedShapes.length >= 2
+      ? this.findDiscriminant(namedShapes)
+      : null;
+    frame.stage = "shapes";
+  }
+
+  private run(initial: EmitFrame): string | undefined {
+    const stack: EmitFrame[] = [initial];
+    let returned: string | undefined;
+    let didReturn = false;
+
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]!;
+      if (frame.kind === "type") {
+        if (frame.stage === "start") {
+          if (frame.schema.isEmpty()) {
+            stack.pop();
+            returned = "unknown";
+            didReturn = true;
+            continue;
+          }
+          for (const primitive of orderedPrimitives(frame.schema.primitives)) {
+            const literals = primitive === "string"
+              ? this.renderedStringLiterals(frame.schema)
+              : null;
+            if (literals === null) {
+              frame.variants.push(primitive);
+            } else {
+              frame.variants.push(...literals);
+            }
+          }
+          const arrayElement = frame.schema.arrayElement;
+          if (arrayElement !== null) {
+            frame.stage = "afterArray";
+            stack.push(createTypeFrame(
+              arrayElement,
+              `${sanitizeTypeName(frame.hint)}Item`,
+            ));
+            continue;
+          }
+          this.prepareShapes(frame);
+          continue;
+        }
+
+        if (frame.stage === "afterArray") {
+          if (!didReturn || returned === undefined) {
+            throw new Error("emitDeclaration: emitter frame invariant");
+          }
+          frame.variants.push(
+            returned.includes(" | ") ? `Array<${returned}>` : `${returned}[]`,
+          );
+          returned = undefined;
+          didReturn = false;
+          this.prepareShapes(frame);
+          continue;
+        }
+
+        if (frame.stage === "afterInterface") {
+          if (!didReturn || returned !== undefined) {
+            throw new Error("emitDeclaration: emitter frame invariant");
+          }
+          const name = frame.pendingShapeName;
+          if (name === null) {
+            throw new Error("emitDeclaration: emitter frame invariant");
+          }
+          frame.variants.push(name);
+          frame.pendingShapeName = null;
+          frame.shapeIndex++;
+          frame.stage = "shapes";
+          didReturn = false;
+          continue;
+        }
+
+        if (frame.shapeIndex >= frame.shapes.length) {
+          const result = frame.variants.length === 1
+            ? frame.variants[0]!
+            : frame.variants.join(" | ");
+          stack.pop();
+          returned = result;
+          didReturn = true;
+          continue;
+        }
+
+        const shape = frame.shapes[frame.shapeIndex]!;
+        if (shape.keys.length === 0) {
+          frame.variants.push("Record<string, never>");
+          frame.shapeIndex++;
+          continue;
+        }
+        const shapeId = this.shapeId(shape);
+        const cached = this.shapeCache.get(shapeId);
+        if (cached !== undefined) {
+          frame.variants.push(cached);
+          frame.shapeIndex++;
+          continue;
+        }
+        const variantHint = frame.discriminant !== null
+          ? this.discriminantHintFor(
+              shape,
+              frame.discriminant,
+              frame.hint,
+            )
+          : frame.hint;
+        const name = this.uniqueName(variantHint);
+        this.shapeCache.set(shapeId, name);
+        frame.pendingShapeName = name;
+        frame.stage = "afterInterface";
+        stack.push(createInterfaceFrame(name, shape));
+        continue;
+      }
+
+      if (frame.stage === "afterProperty") {
+        if (!didReturn || returned === undefined) {
+          throw new Error("emitDeclaration: emitter frame invariant");
+        }
+        const propertyName = frame.pendingPropertyName;
+        if (propertyName === null) {
+          throw new Error("emitDeclaration: emitter frame invariant");
+        }
+        frame.lines.push(`  ${propertyName}: ${returned};`);
+        frame.pendingPropertyName = null;
+        frame.propertyIndex++;
+        frame.stage = "properties";
+        returned = undefined;
+        didReturn = false;
+        continue;
+      }
+
+      if (frame.propertyIndex >= frame.shape.keys.length) {
+        frame.lines.push("}");
+        this.interfaces.push(frame.lines.join("\n"));
+        stack.pop();
+        returned = undefined;
+        didReturn = true;
+        continue;
+      }
+
+      const key = frame.shape.keys[frame.propertyIndex]!;
+      const propertySchema = frame.shape.properties.get(key);
+      if (propertySchema === undefined) {
+        frame.propertyIndex++;
+        continue;
+      }
+      frame.pendingPropertyName = formatPropertyName(key);
+      frame.stage = "afterProperty";
+      stack.push(createTypeFrame(
+        propertySchema,
+        propertyHintFor(frame.name, key),
+      ));
+    }
+
+    if (!didReturn) {
+      throw new Error("emitDeclaration: emitter frame invariant");
+    }
+    return returned;
   }
 
   private renderedStringLiterals(schema: Schema): string[] | null {
@@ -358,59 +572,6 @@ class EmitContext {
     if (literal === undefined) return fallback;
     const sanitized = sanitizeTypeName(literal);
     return sanitized === "T" ? fallback : sanitized;
-  }
-
-  typeOf(schema: Schema, hint: string): string {
-    if (schema.isEmpty()) return "unknown";
-
-    const variants: string[] = [];
-
-    for (const p of orderedPrimitives(schema.primitives)) {
-      const lits = p === "string" ? this.renderedStringLiterals(schema) : null;
-      if (lits) {
-        for (const s of lits) variants.push(s);
-      } else {
-        variants.push(p);
-      }
-    }
-
-    if (schema.arrayElement) {
-      const elementHint = `${sanitizeTypeName(hint)}Item`;
-      const elementType = this.typeOf(schema.arrayElement, elementHint);
-      variants.push(
-        elementType.includes(" | ")
-          ? `Array<${elementType}>`
-          : `${elementType}[]`,
-      );
-    }
-
-    const shapes = [...schema.objectShapes.values()];
-    const namedShapes = shapes.filter((s) => s.keys.length > 0);
-    const discriminant =
-      namedShapes.length >= 2 ? this.findDiscriminant(namedShapes) : null;
-    for (const shape of shapes) {
-      if (shape.keys.length === 0) {
-        variants.push("Record<string, never>");
-        continue;
-      }
-      const shapeId = this.shapeId(shape);
-      const cached = this.shapeCache.get(shapeId);
-      if (cached !== undefined) {
-        variants.push(cached);
-        continue;
-      }
-      const variantHint =
-        discriminant !== null
-          ? this.discriminantHintFor(shape, discriminant, hint)
-          : hint;
-      const name = this.uniqueName(variantHint);
-      this.shapeCache.set(shapeId, name);
-      this.emitInterface(name, shape);
-      variants.push(name);
-    }
-
-    if (variants.length === 1) return variants[0]!;
-    return variants.join(" | ");
   }
 
   renderFlat(): string {
