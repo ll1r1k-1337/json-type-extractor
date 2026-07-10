@@ -277,6 +277,7 @@ function createInterfaceFrame(
 
 class EmitContext {
   private readonly used = new Set<string>();
+  private readonly nextSuffixByBase = new Map<string, number>();
   private readonly interfaces: string[] = [];
   private alias: string | null = null;
   private readonly shapeCache = new Map<number, string>();
@@ -311,11 +312,13 @@ class EmitContext {
     const base = sanitizeTypeName(hint);
     if (!this.used.has(base)) {
       this.used.add(base);
+      this.nextSuffixByBase.set(base, 2);
       return base;
     }
-    let n = 2;
-    while (this.used.has(`${base}${n}`)) n++;
-    const name = `${base}${n}`;
+    let suffix = this.nextSuffixByBase.get(base) ?? 2;
+    while (this.used.has(`${base}${suffix}`)) suffix++;
+    const name = `${base}${suffix}`;
+    this.nextSuffixByBase.set(base, suffix + 1);
     this.used.add(name);
     return name;
   }
