@@ -57,8 +57,9 @@ The implementation must preserve all of the following:
 - Property order, object-shape iteration order, union-member order, literal
   sorting, array syntax, module indentation, and trailing newlines remain
   unchanged.
-- Empty schemas still emit `unknown`; empty objects still emit
-  `Record<string, never>`.
+- Empty schemas still emit `unknown`. Empty-object variants routed through
+  `typeOf()` still emit `Record<string, never>`, while a lone top-level empty
+  object preserves the existing `export interface Root {}` form.
 
 ## Considered Approaches
 

@@ -177,7 +177,16 @@ Run:
 ```powershell
 $baselineRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'json-type-extractor-emitter-hardening-baseline'
 npm run build
-node --expose-gc benchmark/emitter.mjs | Tee-Object -FilePath (Join-Path $baselineRoot 'benchmark.ndjson')
+[string[]]$benchmarkLines = @(node --expose-gc benchmark/emitter.mjs)
+if ($LASTEXITCODE -ne 0) {
+  throw "benchmark/emitter.mjs failed with exit code $LASTEXITCODE"
+}
+[System.IO.File]::WriteAllLines(
+  (Join-Path $baselineRoot 'benchmark.ndjson'),
+  $benchmarkLines,
+  [System.Text.UTF8Encoding]::new($false)
+)
+$benchmarkLines | Write-Output
 ```
 
 Expected on the current implementation: all variant cases produce output, the 8000-variant case is roughly 1.5 seconds on the review machine, and at least depth 1600 or 2000 reports `RangeError: Maximum call stack size exceeded`.
@@ -1020,7 +1029,16 @@ Expected: `20 files are byte-identical` and `5 files are byte-identical`.
 ```powershell
 $baselineRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'json-type-extractor-emitter-hardening-baseline'
 $afterRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'json-type-extractor-emitter-hardening-after'
-node --expose-gc benchmark/emitter.mjs | Tee-Object -FilePath (Join-Path $afterRoot 'benchmark.ndjson')
+[string[]]$benchmarkLines = @(node --expose-gc benchmark/emitter.mjs)
+if ($LASTEXITCODE -ne 0) {
+  throw "benchmark/emitter.mjs failed with exit code $LASTEXITCODE"
+}
+[System.IO.File]::WriteAllLines(
+  (Join-Path $afterRoot 'benchmark.ndjson'),
+  $benchmarkLines,
+  [System.Text.UTF8Encoding]::new($false)
+)
+$benchmarkLines | Write-Output
 
 @'
 import { readFile } from "node:fs/promises";
