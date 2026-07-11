@@ -120,7 +120,24 @@ git commit -m "chore: add npm publication metadata"
 Run:
 
 ```powershell
-node -e "const fs=require('node:fs');const s=fs.readFileSync('README.md','utf8');const r=['<div align=\"center\">','npx json-type-extractor@latest ./data.json','## Quick Start','## Features','## CLI Reference','## Programmatic API','## Requirements','## Limitations','destination directory must already exist'];const m=r.filter(x=>!s.includes(x));if(m.length){console.error('Missing README requirements: '+m.join(', '));process.exit(1)}"
+$readme = Get-Content -Raw -LiteralPath 'README.md'
+$required = @(
+  '<div align="center">',
+  'npx json-type-extractor@latest ./data.json',
+  '## Quick Start',
+  '## Features',
+  '## CLI Reference',
+  '## Programmatic API',
+  '## Requirements',
+  '## Limitations',
+  'destination directory must already exist'
+)
+$missing = @($required | Where-Object { -not $readme.Contains($_) })
+if ($missing.Count -gt 0) {
+  Write-Error "Missing README requirements: $($missing -join ', ')"
+  exit 1
+}
+Write-Output 'README requirements pass'
 ```
 
 Expected: exit `1` listing missing launch-page elements.
@@ -238,7 +255,12 @@ Use these headings and facts:
 Run the requirements command from Step 1, then:
 
 ```powershell
-node -e "const fs=require('node:fs');const s=fs.readFileSync('README.md','utf8');const bad=[/constant memory/i,/files of any size/i,/only the current (?:JSON )?branch/i,/require\s*\(/].filter(r=>r.test(s));if(bad.length){console.error('Forbidden claims: '+bad.join(', '));process.exit(1)};console.log('README accuracy check passed')"
+$readme = Get-Content -Raw -LiteralPath 'README.md'
+if ($readme -match '(?i)constant memory|files of any size|only the current (?:JSON )?branch|require\s*\(') {
+  Write-Error 'README contains a forbidden claim or CommonJS example'
+  exit 1
+}
+Write-Output 'README accuracy check passed'
 rg -n "вЂ|�" README.md
 node dist/cli.js --help
 rg -n "export (async function|function|class)|export \{" src/index.ts src/inferrer.ts src/emitter.ts src/schema.ts
