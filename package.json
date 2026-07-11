@@ -2,6 +2,14 @@
   "name": "json-type-extractor",
   "version": "0.1.0",
   "description": "Stream a JSON file and emit a TypeScript declaration (.d.ts) describing its structure. Designed for files larger than 50 MB.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ll1r1k-1337/json-type-extractor.git"
+  },
+  "homepage": "https://github.com/ll1r1k-1337/json-type-extractor#readme",
+  "bugs": {
+    "url": "https://github.com/ll1r1k-1337/json-type-extractor/issues"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
