@@ -1,0 +1,217 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-json-type-extractor
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Test, build, and publish
+    if: github.repository == 'll1r1k-1337/json-type-extractor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/json-type-extractor
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the release commit
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if ! git rev-parse --verify refs/remotes/origin/main >/dev/null 2>&1; then
+            echo "::error::The origin/main ref is unavailable."
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::The release tag must point to a commit contained in main."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Install an OIDC-capable npm CLI
+        run: npm install --global --ignore-scripts npm@11.18.0
+
+      - name: Verify the release version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_IS_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+
+          const fail = (message) => {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          };
+
+          const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
+          const packageLock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+          const rootLockVersion = packageLock.packages?.['']?.version;
+          const stableVersionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+          const repositoryUrl = typeof packageJson.repository === 'string'
+            ? packageJson.repository
+            : packageJson.repository?.url;
+
+          if (process.env.RELEASE_IS_PRERELEASE === 'true') {
+            fail('Prerelease publishing is not configured. Publish a stable GitHub release.');
+          }
+          if (packageJson.name !== 'json-type-extractor') {
+            fail("package.json name must remain 'json-type-extractor'.");
+          }
+          if (repositoryUrl !== 'git+https://github.com/ll1r1k-1337/json-type-extractor.git') {
+            fail('package.json repository must point to ll1r1k-1337/json-type-extractor.');
+          }
+          if (!stableVersionPattern.test(packageJson.version)) {
+            fail(`Package version '${packageJson.version}' is not a stable SemVer version.`);
+          }
+          if (packageLock.version !== packageJson.version || rootLockVersion !== packageJson.version) {
+            fail('package.json and package-lock.json versions must match.');
+          }
+
+          const expectedTag = `v${packageJson.version}`;
+          if (process.env.RELEASE_TAG !== expectedTag) {
+            fail(`Release tag '${process.env.RELEASE_TAG}' must match package version '${expectedTag}'.`);
+          }
+
+          appendFileSync(process.env.GITHUB_ENV, `PACKAGE_VERSION=${packageJson.version}\n`);
+          console.log(`Release metadata is valid for json-type-extractor@${packageJson.version}.`);
+          NODE
+
+      - name: Install dependencies
+        run: >-
+          npm ci --ignore-scripts --allow-git=none --allow-file=none
+          --allow-remote=none
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build package
+        run: npm run build
+
+      - name: Verify the npm latest version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          lookup_error="$RUNNER_TEMP/npm-view-error.log"
+          set +e
+          lookup_output="$(npm view json-type-extractor dist-tags.latest --json 2>"$lookup_error")"
+          lookup_status=$?
+          set -e
+
+          if (( lookup_status != 0 )); then
+            lookup_diagnostics="$(<"$lookup_error")"
+            if grep -q 'E404' <<<"${lookup_output}"$'\n'"${lookup_diagnostics}"; then
+              echo "No existing npm package was found; continuing with the first publication."
+              exit 0
+            fi
+
+            printf '::error::Unable to read the current npm latest version.\n%s\n%s\n' \
+              "$lookup_output" "$lookup_diagnostics"
+            exit "$lookup_status"
+          fi
+
+          if [[ -s "$lookup_error" ]]; then
+            cat "$lookup_error" >&2
+          fi
+
+          CURRENT_LATEST_JSON="$lookup_output" node --input-type=module <<'NODE'
+          const fail = (message) => {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          };
+          const parseStable = (version) => {
+            const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
+            if (!match) fail(`npm latest version '${version}' is not stable SemVer.`);
+            return match.slice(1).map(BigInt);
+          };
+          const compare = (left, right) => {
+            for (let index = 0; index < left.length; index += 1) {
+              if (left[index] > right[index]) return 1;
+              if (left[index] < right[index]) return -1;
+            }
+            return 0;
+          };
+
+          const current = JSON.parse(process.env.CURRENT_LATEST_JSON);
+          if (typeof current !== 'string') fail('npm returned an invalid latest version.');
+          if (compare(parseStable(process.env.PACKAGE_VERSION), parseStable(current)) <= 0) {
+            fail(`Version ${process.env.PACKAGE_VERSION} must be greater than npm latest ${current}.`);
+          }
+          console.log(`Version ${process.env.PACKAGE_VERSION} is newer than npm latest ${current}.`);
+          NODE
+
+      - name: Pack and inspect the package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          pack_result="$RUNNER_TEMP/npm-pack.json"
+          npm pack --ignore-scripts --json | tee "$pack_result"
+          package_file="$(node --input-type=module - "$pack_result" <<'NODE'
+          import { readFileSync } from 'node:fs';
+
+          const result = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          if (!Array.isArray(result) || result.length !== 1 || typeof result[0]?.filename !== 'string') {
+            throw new Error('npm pack did not return exactly one package archive.');
+          }
+
+          const allowedPath = /^(LICENSE|README\.md|package\.json|dist\/[^/]+\.(?:js|d\.ts))$/;
+          const paths = result[0].files?.map((file) => file.path) ?? [];
+          const requiredPaths = ['dist/cli.js', 'dist/index.js', 'dist/index.d.ts'];
+          if (paths.length === 0 || paths.some((path) => !allowedPath.test(path))) {
+            throw new Error('The package archive contains an unexpected file.');
+          }
+          if (requiredPaths.some((path) => !paths.includes(path))) {
+            throw new Error('The package archive is missing a required runtime or type file.');
+          }
+          process.stdout.write(result[0].filename);
+          NODE
+          )"
+
+          if [[ "$package_file" == */* || "$package_file" == *\\* || ! -f "$package_file" ]]; then
+            echo "::error::npm pack returned an invalid archive path."
+            exit 1
+          fi
+
+          echo "file=$package_file" >> "$GITHUB_OUTPUT"
+          tar -tzf "$package_file"
+
+      - name: Publish package
+        env:
+          PACKAGE_FILE: ${{ steps.package.outputs.file }}
+          # Used only for the first publish. npm prefers GitHub OIDC when the
+          # Trusted Publisher is configured for the npm environment.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish "./$PACKAGE_FILE" --access public --provenance --ignore-scripts

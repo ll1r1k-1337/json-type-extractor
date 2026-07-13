@@ -225,6 +225,11 @@ Parsing is streamed, but memory use still depends on the complexity of the infer
 - Parent directories for an output path are not created automatically.
 - The default bare module specifier may not match project imports; use `--module` or `--no-module` when needed.
 
+## Maintainer documentation
+
+See the [npm publishing guide](https://github.com/ll1r1k-1337/json-type-extractor/blob/main/docs/publishing.md)
+for the release workflow, first-package bootstrap, and Trusted Publishing setup.
+
 ## License
 
 Released under the repository's [MIT License](https://github.com/ll1r1k-1337/json-type-extractor/blob/main/LICENSE).
