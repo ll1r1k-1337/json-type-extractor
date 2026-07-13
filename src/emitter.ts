@@ -643,3 +643,86 @@ function capitalize(s: string): string {
   if (s.length === 0) return s;
   return s[0]!.toUpperCase() + s.slice(1);
 }
+
+// ---------------------------------------------------------------------------
+// JSON Schema emitter
+// ---------------------------------------------------------------------------
+
+export interface JsonSchemaOptions {
+  /** Name for the root schema title. Defaults to "Root". */
+  readonly rootName?: string;
+  /** Render string literals as `enum` when available. Default true. */
+  readonly useStringLiterals?: boolean;
+}
+
+type JsonSchema = Record<string, unknown>;
+
+function schemaToJson(schema: Schema, useStringLiterals: boolean): JsonSchema {
+  if (schema.isEmpty()) return {};
+
+  const types: JsonSchema[] = [];
+
+  // Primitives
+  for (const p of orderedPrimitives(schema.primitives)) {
+    if (p === "null") {
+      types.push({ type: "null" });
+    } else if (p === "string") {
+      const literals = sortedLiteralValues(schema, useStringLiterals);
+      if (literals !== null && literals.length > 0) {
+        types.push({ type: "string", enum: literals });
+      } else {
+        types.push({ type: "string" });
+      }
+    } else {
+      types.push({ type: p });
+    }
+  }
+
+  // Array
+  if (schema.arrayElement !== null) {
+    const items = schemaToJson(schema.arrayElement, useStringLiterals);
+    types.push({ type: "array", items });
+  }
+
+  // Objects
+  for (const shape of schema.objectShapes.values()) {
+    if (shape.keys.length === 0) {
+      types.push({ type: "object", properties: {}, additionalProperties: false });
+      continue;
+    }
+    const properties: Record<string, JsonSchema> = {};
+    const required: string[] = [];
+    for (const key of shape.keys) {
+      const prop = shape.properties.get(key);
+      if (prop !== undefined) {
+        properties[key] = schemaToJson(prop, useStringLiterals);
+        required.push(key);
+      }
+    }
+    const obj: JsonSchema = {
+      type: "object",
+      properties,
+      required: required.sort(),
+      additionalProperties: false,
+    };
+    types.push(obj);
+  }
+
+  if (types.length === 0) return {};
+  if (types.length === 1) return types[0]!;
+  return { oneOf: types };
+}
+
+export function emitJsonSchema(
+  schema: Schema,
+  options: JsonSchemaOptions = {},
+): string {
+  const useStringLiterals = options.useStringLiterals ?? true;
+  const rootName = options.rootName ?? "Root";
+  const jsonSchema: JsonSchema = {
+    $schema: "https://json-schema.org/draft-07/schema#",
+    title: rootName,
+    ...schemaToJson(schema, useStringLiterals),
+  };
+  return JSON.stringify(jsonSchema, null, 2) + "\n";
+}

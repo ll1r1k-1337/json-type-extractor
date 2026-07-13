@@ -12,22 +12,24 @@
 import { writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { inferSchema } from "./inferrer.js";
-import { emitDeclaration, type EmitOptions } from "./emitter.js";
+import { emitDeclaration, emitJsonSchema, type EmitOptions, type JsonSchemaOptions } from "./emitter.js";
 import type { Schema } from "./schema.js";
 
 export { inferSchema } from "./inferrer.js";
-export { emitDeclaration } from "./emitter.js";
+export { emitDeclaration, emitJsonSchema } from "./emitter.js";
 export { Schema } from "./schema.js";
-export type { EmitOptions } from "./emitter.js";
+export type { EmitOptions, JsonSchemaOptions } from "./emitter.js";
 export type { InferOptions } from "./inferrer.js";
 export type { ObjectShape, PrimitiveType } from "./schema.js";
+
+export type OutputFormat = "dts" | "schema";
 
 export interface ExtractOptions {
   /** Path to the input JSON file. */
   readonly input: string;
   /**
-   * Path to write the .d.ts file to. Defaults to `<input>.d.ts` next to the
-   * input.
+   * Path to write the output file to. Defaults to `<input>.d.ts` for dts
+   * format or `<input>.schema.json` for schema format.
    */
   readonly output?: string;
   /**
@@ -38,7 +40,7 @@ export interface ExtractOptions {
   /**
    * Module name used in `declare module "<moduleName>" { ... }`. Defaults to
    * the input file's base name (e.g. "test.json"). Pass `null` to disable
-   * the module wrapper.
+   * the module wrapper. Only applies to dts format.
    */
   readonly moduleName?: string | null;
   /** See `InferOptions.useStringLiterals` / `EmitOptions.useStringLiterals`.
@@ -46,39 +48,60 @@ export interface ExtractOptions {
   readonly useStringLiterals?: boolean;
   /** See `InferOptions.stringLiteralCap`. Default 8. */
   readonly stringLiteralCap?: number;
+  /** Output format: "dts" (default) or "schema" (JSON Schema). */
+  readonly format?: OutputFormat;
 }
 
 export interface ExtractResult {
-  /** Path the declaration was written to. */
+  /** Path the output was written to. */
   readonly outputPath: string;
   /** The schema that was inferred from the input. */
   readonly schema: Schema;
-  /** The .d.ts contents that were written. */
+  /** The output contents that were written (.d.ts or JSON Schema). */
   readonly declaration: string;
+  /** The output format used. */
+  readonly format: OutputFormat;
 }
 
 export async function extractTypes(
   options: ExtractOptions,
 ): Promise<ExtractResult> {
   const { input } = options;
-  const output = options.output ?? defaultOutputPath(input);
+  const format = options.format ?? "dts";
   const rootName = options.rootName ?? defaultRootName(input);
-  const moduleName =
-    options.moduleName === undefined ? defaultModuleName(input) : options.moduleName;
   const useStringLiterals = options.useStringLiterals ?? true;
   const stringLiteralCap = options.stringLiteralCap ?? 8;
 
   const schema = await inferSchema(input, { useStringLiterals, stringLiteralCap });
-  const emitOpts: EmitOptions = { rootName, moduleName, useStringLiterals };
-  const declaration = emitDeclaration(schema, emitOpts);
+
+  let output = options.output;
+  let declaration: string;
+
+  if (format === "schema") {
+    output = output ?? defaultSchemaOutputPath(input);
+    const jsonSchemaOpts: JsonSchemaOptions = { rootName, useStringLiterals };
+    declaration = emitJsonSchema(schema, jsonSchemaOpts);
+  } else {
+    const moduleName =
+      options.moduleName === undefined ? defaultModuleName(input) : options.moduleName;
+    output = output ?? defaultOutputPath(input);
+    const emitOpts: EmitOptions = { rootName, moduleName, useStringLiterals };
+    declaration = emitDeclaration(schema, emitOpts);
+  }
+
   await writeFile(output, declaration, "utf8");
 
-  return { outputPath: output, schema, declaration };
+  return { outputPath: output, schema, declaration, format };
 }
 
 export function defaultOutputPath(inputPath: string): string {
   const base = basename(inputPath);
   return join(dirname(inputPath), `${base}.d.ts`);
+}
+
+export function defaultSchemaOutputPath(inputPath: string): string {
+  const base = basename(inputPath);
+  return join(dirname(inputPath), `${base}.schema.json`);
 }
 
 export function defaultRootName(inputPath: string): string {

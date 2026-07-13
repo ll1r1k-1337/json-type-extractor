@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { type Readable } from "node:stream";
 import streamJson from "stream-json";
 import { Schema } from "./schema.js";
 
@@ -35,7 +36,7 @@ export function inferSchema(
 ): Promise<Schema> {
   const root = new Schema();
   const useStringLiterals = options.useStringLiterals ?? true;
-  const cap = options.stringLiteralCap ?? 8;
+  const cap = Math.max(options.stringLiteralCap ?? 8, 1);
   const stack: Frame[] = [{ kind: "root", target: root }];
 
   const targetForValue = (): Schema => {
@@ -55,6 +56,19 @@ export function inferSchema(
   };
 
   return new Promise<Schema>((resolve, reject) => {
+    let settled = false;
+    const destroy = () => {
+      fileStream.destroy();
+      tokens.destroy();
+    };
+    const settle = (fn: (err: Error) => void, err: Error) => {
+      if (!settled) {
+        settled = true;
+        destroy();
+        fn(err);
+      }
+    };
+
     const fileStream = createReadStream(filePath, {
       encoding: "utf8",
       end: options.maxBytes !== undefined ? options.maxBytes - 1 : undefined,
@@ -66,12 +80,13 @@ export function inferSchema(
         packNumbers: true,
         streamValues: false,
       }) as unknown as NodeJS.ReadWriteStream,
-    );
+    ) as unknown as Readable;
 
-    fileStream.on("error", reject);
-    tokens.on("error", reject);
+    fileStream.on("error", (e) => settle(reject, e));
+    tokens.on("error", (e) => settle(reject, e));
 
     tokens.on("data", (token: ParserToken) => {
+      if (settled) return;
       switch (token.name) {
         case "startObject": {
           const parent = targetForValue();
@@ -87,7 +102,7 @@ export function inferSchema(
         case "endObject": {
           const top = stack.pop();
           if (!top || top.kind !== "object") {
-            return reject(new Error("inferSchema: mismatched endObject"));
+            return settle(reject, new Error("inferSchema: mismatched endObject"));
           }
           const shape = top.parent.observeObjectShape(top.keys);
           for (const [k, pendingSub] of top.pending) {
@@ -105,14 +120,14 @@ export function inferSchema(
         case "endArray": {
           const top = stack.pop();
           if (!top || top.kind !== "array") {
-            return reject(new Error("inferSchema: mismatched endArray"));
+            return settle(reject, new Error("inferSchema: mismatched endArray"));
           }
           break;
         }
         case "keyValue": {
           const top = stack[stack.length - 1];
           if (!top || top.kind !== "object") {
-            return reject(new Error("inferSchema: keyValue outside object"));
+            return settle(reject, new Error("inferSchema: keyValue outside object"));
           }
           top.currentKey = String(token.value);
           break;
@@ -140,9 +155,10 @@ export function inferSchema(
     });
 
     tokens.on("end", () => {
+      if (settled) return;
       const top = stack[0];
       if (stack.length !== 1 || !top || top.kind !== "root") {
-        reject(new Error("inferSchema: unbalanced JSON structure"));
+        settle(reject, new Error("inferSchema: unbalanced JSON structure"));
         return;
       }
       resolve(root);
