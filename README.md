@@ -2,26 +2,37 @@
 
 # json-type-extractor
 
-**Generate deterministic TypeScript declarations inferred from JSON.**
+**Turn real JSON into useful TypeScript declarations — in one command.**
 
-Stream JSON from disk, infer its observed structure, and write a ready-to-use
-`.d.ts` file without loading the complete source document into memory.
+Stream a file from disk, infer the structure it actually contains, and produce
+a deterministic `.d.ts` without loading the complete JSON document into memory.
 
 [![npm version](https://img.shields.io/npm/v/json-type-extractor?color=cb3837&logo=npm)](https://www.npmjs.com/package/json-type-extractor)
 [![Node.js](https://img.shields.io/node/v/json-type-extractor?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ll1r1k-1337/json-type-extractor/blob/main/LICENSE)
 
+```bash
+npx json-type-extractor@latest ./data.json
+```
+
+**JSON file → streaming inference → review-friendly TypeScript**
+
 </div>
 
 ## Features
 
-- **Zero-install CLI** — generate declarations directly with `npx`.
-- **Streaming input** — parse JSON from disk without loading the complete source document.
-- **Literal unions** — preserve small observed string sets such as `"draft" | "published"`.
-- **Discriminated variants** — name heterogeneous object shapes from fields such as `type` or `kind`.
-- **Deterministic output** — sort properties and literal values for stable, reviewable declarations.
-- **Deep-schema-safe emission** — emit deeply nested inferred schemas with an iterative traversal.
-- **ESM library API** — use the same inference and emission pipeline from TypeScript or JavaScript.
+Built for the moment when a JSON file is real, useful, and too large or
+unfamiliar to model by hand.
+
+| What you get | Why it matters |
+| --- | --- |
+| **Zero-install CLI** | Go from a JSON file to declarations immediately with `npx`. |
+| **Streaming input** | Parse from disk without loading the complete source document. |
+| **Useful literal unions** | Keep observed sets such as `"draft" \| "published"` instead of widening everything to `string`. |
+| **Named variants** | Turn heterogeneous objects with fields such as `type` or `kind` into readable discriminated unions. |
+| **Deterministic output** | Sorted properties and literal values keep generated diffs stable and reviewable. |
+| **Deep-schema-safe emission** | Emit deeply nested inferred schemas through an iterative traversal. |
+| **ESM library API** | Reuse the same inference and emission pipeline in TypeScript or JavaScript. |
 
 ## Quick Start
 
@@ -29,9 +40,10 @@ Stream JSON from disk, infer its observed structure, and write a ready-to-use
 npx json-type-extractor@latest ./data.json
 ```
 
-This writes `data.json.d.ts` next to the input file.
+That is the complete setup. The command writes `data.json.d.ts` next to the
+input file.
 
-Given this `data.json`:
+### From this JSON
 
 ```json
 {
@@ -42,7 +54,9 @@ Given this `data.json`:
 }
 ```
 
-The generated file starts with a generated-file comment, followed by this module declaration:
+### To these declarations
+
+The generated file starts with a generated-file comment, followed by:
 
 ```ts
 declare module "data.json" {
@@ -58,7 +72,9 @@ declare module "data.json" {
 }
 ```
 
-The declaration reflects the values observed in the input; it is not a validation schema.
+> [!NOTE]
+> The declaration describes the values observed in the input. It is not a
+> validation schema and does not guarantee the shape of future data.
 
 ## CLI Reference
 
@@ -76,14 +92,32 @@ npx json-type-extractor@latest <input.json> [options]
 | `--string-literals-max <N>` | Set the maximum distinct string literals retained per field before falling back to `string`. | `8` |
 | `-h, --help` | Show CLI help. | — |
 
-If --out points into another directory, that destination directory must already exist.
+If `--out` points into another directory, that destination directory must
+already exist.
 
-Examples:
+### Common recipes
+
+Choose the output location and root type:
 
 ```bash
 npx json-type-extractor@latest ./users.json --out ./types/users.d.ts --root Users
+```
+
+Emit a plain declaration without a module wrapper:
+
+```bash
 npx json-type-extractor@latest ./events.json --no-module
+```
+
+Match an application import specifier:
+
+```bash
 npx json-type-extractor@latest ./config.json --module "@app/config"
+```
+
+Control string literal inference:
+
+```bash
 npx json-type-extractor@latest ./events.json --no-string-literals
 npx json-type-extractor@latest ./events.json --string-literals-max 16
 ```
@@ -125,7 +159,7 @@ Objects with identical key sets merge into one shape instead of separate variant
 
 ## Programmatic API
 
-Install the package in your project:
+Need the pipeline inside your own tooling? Install the package:
 
 ```bash
 npm install json-type-extractor
@@ -148,7 +182,7 @@ const result = await extractTypes({
 
 `result` contains the written `outputPath`, inferred `schema`, and generated `declaration`.
 
-For separate inference and emission:
+Want control over the two stages? Run inference and emission separately:
 
 ```ts
 import { emitDeclaration, inferSchema } from "json-type-extractor";
@@ -169,7 +203,12 @@ The package also exports `Schema`, `defaultOutputPath`, `defaultRootName`, and `
 
 ## How It Works
 
-`json-type-extractor` feeds the file through a [`stream-json`](https://www.npmjs.com/package/stream-json) token stream. As tokens arrive, it accumulates observed primitive types, object key-set shapes, array element schemas, and bounded string-literal sets. Object shapes with the same structure are deduplicated, then an iterative deterministic emitter produces the declaration.
+`json-type-extractor` feeds the file through a
+[`stream-json`](https://www.npmjs.com/package/stream-json) token stream. As
+tokens arrive, it accumulates observed primitive types, object key-set shapes,
+array element schemas, and bounded string-literal sets. Object shapes with the
+same structure are deduplicated; an iterative, deterministic emitter then turns
+the result into a declaration.
 
 Parsing is streamed, but memory use still depends on the complexity of the inferred schema and the number of unique shapes and observed values retained within their configured bounds.
 
